@@ -450,6 +450,10 @@ function startViewer() {
         if (!isSelectionCurrent(generation) || getCurrent() !== prevSession) return;
         overlay.refreshHud();
         session.claimTab(display.id);
+        if (overlay.clearPlaybackResume?.() || prevSession.isPlaybackBlocked?.()) {
+          overlay.showConnection(host?.name ? t('conn.connectingTo', { name: host.name }) : t('conn.connecting'), false);
+          overlay.startSlowConnectDiag(prevSession);
+        }
         prevSession.applyAudio?.();
         prevSession.sendRaw?.('request-keyframe');
         return;
