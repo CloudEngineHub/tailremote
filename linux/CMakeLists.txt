@@ -156,6 +156,8 @@ set(TR_LINUX_SOURCES
   src/capture/tr_capture_wayland.c
   src/capture/tr_capture_wayland_dmabuf.c
   src/capture/tr_portal_session.c
+  src/capture/portal/tr_portal_clipboard.c
+  src/capture/portal/tr_portal_clipboard_io.c
   src/capture/portal/tr_portal_gnome.c
   src/capture/portal/tr_portal_stream_parse.c
   src/capture/portal/tr_portal_streams.c
@@ -538,7 +540,10 @@ if(BUILD_TESTING)
     tests/contracts/test_hdr_cursor.c
     tests/contracts/test_portal_streams.c
     tests/contracts/test_portal_gnome.c
+    tests/contracts/test_portal_clipboard.c
     src/capture/tr_portal_session.c
+    src/capture/portal/tr_portal_clipboard.c
+    src/capture/portal/tr_portal_clipboard_io.c
     src/capture/portal/tr_portal_gnome.c
     src/capture/portal/tr_portal_stream_parse.c
     src/capture/portal/tr_portal_streams.c
@@ -555,6 +560,7 @@ if(BUILD_TESTING)
     src/capture/cursor/tr_cursor_theme.c
     src/input/tr_input_portal.c
     src/input/tr_input_xkb.c
+    src/tr_clipboard_wayland.c
     src/tr_settings.c
     src/tr_json.c
     src/tr_proc.c
@@ -590,6 +596,10 @@ if(BUILD_TESTING)
       "--config-file=${CMAKE_CURRENT_SOURCE_DIR}/tests/contracts/portal-bus.conf"
       -- $<TARGET_FILE:test_portal_pipewire> --gnome)
     set_tests_properties(test_portal_gnome PROPERTIES TIMEOUT 20)
+    add_test(NAME test_portal_clipboard COMMAND dbus-run-session
+      "--config-file=${CMAKE_CURRENT_SOURCE_DIR}/tests/contracts/portal-bus.conf"
+      -- $<TARGET_FILE:test_portal_pipewire> --clipboard)
+    set_tests_properties(test_portal_clipboard PROPERTIES TIMEOUT 20)
   endif()
   add_test(NAME test_portal_pipewire COMMAND test_portal_pipewire)
 

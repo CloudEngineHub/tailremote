@@ -59,6 +59,8 @@ static int dispatch(sd_bus_message *m, void *data, sd_bus_error *error) {
     if (d->scenario == NO_MUTTER) CHECK(!strcmp(sd_bus_message_get_destination(m), TR_PORTAL_DEST));
     if (sd_bus_message_is_method_call(m, TR_PORTAL_IFACE_RD, "ConnectToEIS"))
         return sd_bus_reply_method_errorf(m, SD_BUS_ERROR_UNKNOWN_METHOD, "Unavailable");
+    if (sd_bus_message_is_method_call(m, TR_PORTAL_IFACE_CLIP, NULL))
+        return sd_bus_reply_method_errorf(m, SD_BUS_ERROR_UNKNOWN_INTERFACE, "Unavailable");
     if (sd_bus_message_is_method_call(m, "org.freedesktop.DBus.Properties", "Get")) {
         const char *iface, *prop;
         CHECK(sd_bus_message_read(m, "ss", &iface, &prop) > 0);
