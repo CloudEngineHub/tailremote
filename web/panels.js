@@ -46,6 +46,7 @@ export function installPanels({
   getCurrent,
   save,
   streamMode,
+  enqueueStreamUpdate,
   selectDisplay,
   beginSelection,
   getSelectionGeneration,
@@ -56,6 +57,7 @@ export function installPanels({
   load,
   refreshBadges,
   refreshHud,
+  onDataSaverDisabled,
   subscribeRtcStats,
   getLatestRtcStats,
   scheduleHide,
@@ -67,7 +69,6 @@ export function installPanels({
   const content = $('panelContent');
   let activeTrigger = null;
   let disposeStream = null;
-  let streamUpdates = Promise.resolve();
   let disposeModes = () => {};
   let syncDataSaverUi = null;
   let syncOpenDisplayPanel = null;
@@ -436,9 +437,20 @@ export function installPanels({
 
   function updateLiveStream(payload, onSuccess) {
     const session = getCurrent();
-    streamUpdates = streamUpdates.then(async () => {
-      if (getCurrent() !== session) return;
-      await applyLiveStream(payload, onSuccess);
+    if (session) session.pendingFps = payload.fps;
+    enqueueStreamUpdate(session, async () => {
+      try {
+        while (session?.switching) {
+          await session.switching;
+          if (getCurrent() !== session) return;
+        }
+        await applyLiveStream(payload, (cur) => {
+          if (cur.pendingFps === payload.fps) cur.pendingFps = null;
+          onSuccess?.(cur);
+        });
+      } finally {
+        if (session && session.pendingFps === payload.fps) session.pendingFps = null;
+      }
     });
   }
 
@@ -482,6 +494,7 @@ export function installPanels({
     }, (session) => {
       session.offerMaxSize = nextMaxSize;
       session.fps = mode.fps;
+      if (!enabled && !getPrefs()?.dataSaver) onDataSaverDisabled?.();
     });
   }
 

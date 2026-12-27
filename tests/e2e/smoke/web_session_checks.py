@@ -7,6 +7,7 @@ import time
 from .cdp import CDPClient
 from .web_autoplay_checks import run_autoplay_resume_check
 from .web_harness import Diagnostics, open_cdp_target
+from .web_refresh_checks import run_refresh_rate_checks
 from .web_webkit_checks import run_webkit_jitter_buffer_check
 
 

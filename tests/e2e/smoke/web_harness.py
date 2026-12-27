@@ -315,7 +315,22 @@ class SmokeHTTPHandler(http.server.SimpleHTTPRequestHandler):
             return
         if path.startswith("/api/sessions/") and path.endswith("/stream"):
             self.stream_requests.append((path, body))
+            stream_gate = self.race_hooks.get("stream_post_gate")
+            if stream_gate is not None and not stream_gate.is_set():
+                self.race_hooks["stream_post_seen"].set()
+                stream_gate.wait(timeout=5.0)
+            if self.race_hooks.get("fail_stream_once"):
+                self.race_hooks["fail_stream_once"] = False
+                self._send_json({"error": "temporary"}, status=500)
+                return
             self._send_json({"ok": True, "maxSizeApplied": True})
+            return
+        if path.startswith("/api/sessions/") and path.endswith("/display"):
+            display_gate = self.race_hooks.get("display_post_gate")
+            if display_gate is not None and not display_gate.is_set():
+                self.race_hooks["display_post_seen"].set()
+                display_gate.wait(timeout=5.0)
+            self._send_json({"ok": True})
             return
         if path.startswith("/api/displays/") and path.endswith("/mode"):
             post_gate = self.race_hooks.get("mode_post_gate")

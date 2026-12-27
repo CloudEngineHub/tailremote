@@ -30,6 +30,7 @@ export function initSession({
   refreshSound,
   scheduleHide,
   onFirstFrame,
+  onVideoPlaying,
   onDisplayChange,
   onSessionReady,
   getInput,
@@ -702,6 +703,7 @@ export function initSession({
     refreshSound();
     if (!panel.open) stage.focus({ preventScroll: true });
     onFirstFrame();
+    onVideoPlaying?.();
   };
 
   const recoverConnection = (event) => {
