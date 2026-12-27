@@ -142,7 +142,8 @@ tailremote stop                                            # 호스트 중지 (L
 <br />
 
 ```sh
-# macOS (Swift 5.10+ / Xcode Command Line Tools)
+# macOS (Swift 5.10+ / Xcode Command Line Tools + CMake)
+./tailrtc/scripts/build_mbedtls_min.sh
 ./macos/install.sh
 open ~/Applications/TailRemote.app
 
