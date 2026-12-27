@@ -86,7 +86,8 @@ static void print_help(void) {
         "  --port <N>                         Local host HTTP port to query (default: 7442)\n"
         "  --theme <colors.toml>              Override Omarchy theme palette file\n"
         "  --render-preview <out.png>         Render headless 2x HiDPI PNG screenshot and exit\n"
-        "  --scale <1..4>                     Scale factor for --render-preview (default: 2)\n\n"
+        "  --scale <1..4>                     Scale factor for --render-preview (default: 2)\n"
+        "  --no-tray                          Disable StatusNotifierItem tray integration\n\n"
         "Options for 'up':\n"
         "  --port <N>                         Local HTTP listen port (default: 7442)\n"
         "  --https-port <N>                   Tailscale Serve HTTPS port (default: 7443)\n"
@@ -614,6 +615,8 @@ static int cmd_panel(int argc, char **argv) {
             cfg.render_preview_path = argv[++i];
         } else if (strcmp(argv[i], "--preview-update-sheet") == 0) {
             cfg.preview_update_sheet = true;
+        } else if (strcmp(argv[i], "--no-tray") == 0) {
+            cfg.no_tray = true;
         } else if (strcmp(argv[i], "--scale") == 0 && i + 1 < argc) {
             int s = atoi(argv[++i]);
             if (s < 1 || s > 4) {

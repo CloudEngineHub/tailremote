@@ -76,6 +76,12 @@ if(EXISTS "${TR_WL_FRACTIONAL_XML}" AND EXISTS "${TR_WL_VIEWPORTER_XML}")
   tr_add_wayland_protocol("${TR_WL_VIEWPORTER_XML}" "viewporter")
   set(TR_HAS_FRACTIONAL_SCALE 1)
 endif()
+set(TR_WL_XDG_ACTIVATION_XML "${WAYLAND_PROTOCOLS_DIR}/staging/xdg-activation/xdg-activation-v1.xml")
+set(TR_HAS_XDG_ACTIVATION 0)
+if(EXISTS "${TR_WL_XDG_ACTIVATION_XML}")
+  tr_add_wayland_protocol("${TR_WL_XDG_ACTIVATION_XML}" "xdg-activation-v1")
+  set(TR_HAS_XDG_ACTIVATION 1)
+endif()
 
 set(TR_SHARED_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../shared")
 
@@ -210,6 +216,10 @@ set(TR_LINUX_SOURCES
   src/panel/tr_panel_peer_actions.c
   src/panel/tr_panel_events.c
   src/panel/tr_panel_wayland.c
+  src/panel/tray/tr_panel_tray.c
+  src/panel/tray/tr_panel_tray_menu.c
+  src/panel/tray/tr_panel_tray_icon.c
+  src/panel/tray/tr_panel_tray_wl.c
   src/cli/tr_cli_http.c
   src/cli/tr_cli_service.c
   src/cli/tr_cli_direct_wake.c
@@ -270,6 +280,9 @@ if(SYSTEMD_FOUND)
 endif()
 if(TR_HAS_FRACTIONAL_SCALE)
   target_compile_definitions(tailremote PRIVATE TAILREMOTE_HAS_FRACTIONAL_SCALE=1)
+endif()
+if(TR_HAS_XDG_ACTIVATION)
+  target_compile_definitions(tailremote PRIVATE TAILREMOTE_HAS_XDG_ACTIVATION=1)
 endif()
 
 include(CTest)
@@ -600,6 +613,27 @@ if(BUILD_TESTING)
       "--config-file=${CMAKE_CURRENT_SOURCE_DIR}/tests/contracts/portal-bus.conf"
       -- $<TARGET_FILE:test_portal_pipewire> --clipboard)
     set_tests_properties(test_portal_clipboard PROPERTIES TIMEOUT 20)
+
+    add_executable(test_panel_tray
+      tests/contracts/test_panel_tray.c
+      src/panel/tray/tr_panel_tray.c
+      src/panel/tray/tr_panel_tray_menu.c
+      src/panel/tray/tr_panel_tray_icon.c
+    )
+    target_include_directories(test_panel_tray PRIVATE
+      "${CMAKE_CURRENT_SOURCE_DIR}/include"
+      "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    )
+    target_compile_definitions(test_panel_tray PRIVATE _GNU_SOURCE TAILREMOTE_HAS_SDBUS=1)
+    target_compile_options(test_panel_tray PRIVATE
+      -Wall -Wextra -Werror
+      $<$<C_COMPILER_ID:GNU>:-Wno-format-truncation>
+    )
+    target_link_libraries(test_panel_tray PRIVATE PkgConfig::SYSTEMD pthread m)
+    add_test(NAME test_panel_tray COMMAND dbus-run-session
+      "--config-file=${CMAKE_CURRENT_SOURCE_DIR}/tests/contracts/portal-bus.conf"
+      -- $<TARGET_FILE:test_panel_tray>)
+    set_tests_properties(test_panel_tray PROPERTIES TIMEOUT 20)
   endif()
   add_test(NAME test_portal_pipewire COMMAND test_portal_pipewire)
 

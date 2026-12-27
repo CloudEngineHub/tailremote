@@ -602,7 +602,7 @@ void tr_panel_handle_click(tr_wl_panel_t *p, tr_hit_t hit) {
     }
     switch (hit.kind) {
     case TR_HIT_CLOSE_BTN:
-        p->running = false;
+        tr_panel_request_close(p);
         break;
     case TR_HIT_TAB_TAILSCALE:
         if (p->state.share_tab != TR_TAB_TAILSCALE) {

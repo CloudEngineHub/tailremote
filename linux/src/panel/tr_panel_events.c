@@ -330,7 +330,7 @@ static void on_xdg_toplevel_configure(void *data, struct xdg_toplevel *toplevel,
 static void on_xdg_toplevel_close(void *data, struct xdg_toplevel *toplevel) {
     (void)toplevel;
     tr_wl_panel_t *p = (tr_wl_panel_t *)data;
-    p->running = false;
+    tr_panel_request_close(p);
 }
 
 #ifdef XDG_TOPLEVEL_CONFIGURE_BOUNDS_SINCE_VERSION
@@ -659,7 +659,7 @@ static void on_keyboard_key(void *data, struct wl_keyboard *kbd, uint32_t serial
             p->state.update_sheet_open = false;
             tr_panel_relayout(p);
         } else {
-            p->running = false;
+            tr_panel_request_close(p);
         }
     } else if (key == TR_KEY_C && ctrl_or_super) {
         if (p->state.share_tab == TR_TAB_DIRECT) {
@@ -763,6 +763,8 @@ static void on_registry_global(void *data, struct wl_registry *reg, uint32_t nam
         p->outputs[p->output_count].scale = 1;
         p->output_count++;
         wl_output_add_listener(out, &g_output_listener, p);
+    } else {
+        tr_panel_activation_bind(p, reg, name, iface, version);
     }
 }
 
