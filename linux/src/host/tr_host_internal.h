@@ -2,6 +2,7 @@
 
 #include "tr_host.h"
 #include "tr_capture_fit.h"
+#include "../../../shared/wire_frames.h"
 #include "tr_vdisp_state.h"
 #include "tr_update.h"
 #include "tr_audio.h"
@@ -73,6 +74,7 @@ typedef struct tr_session {
     tr_encoder_t *enc;
     tr_audio_t *audio;
     tr_input_t *input;
+    tr_wire_seq_t pointer_seq;
 
     pthread_mutex_t media_mu;
     pthread_cond_t capture_idle;
@@ -99,7 +101,6 @@ typedef struct tr_session {
     char backend[64];
     char last_error[128];
     bool codec_renegotiate_sent;
-    uint32_t last_pointer_seq;
     tr_stylus_uinput_t stylus;
 } tr_session_t;
 

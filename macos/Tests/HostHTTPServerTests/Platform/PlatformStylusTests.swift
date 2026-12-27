@@ -1,4 +1,5 @@
 import AppKit
+import CTailRTC
 import CoreGraphics
 import Foundation
 import XCTest
@@ -102,10 +103,29 @@ final class PlatformStylusTests: XCTestCase {
         XCTAssertNil(BinaryInputFrame.decode(frame.prefix(19)))
         XCTAssertNil(BinaryInputFrame.decode(frame + Data([0x00])))
 
-        let line = try XCTUnwrap(PrivilegedInputClient.buildForwardLine(sessionID: "pen-s1", display: 1, data: frame))
-        let outer = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any])
-        let b64 = try XCTUnwrap(outer["payloadB64"] as? String)
-        XCTAssertEqual(Data(base64Encoded: b64), frame)
+        let wire = try XCTUnwrap(PrivilegedInputClient.buildForwardFrame(sessionID: "pen-s1", display: 1, data: frame))
+        var rx = tr_priv_ipc_rx_t()
+        tr_priv_ipc_rx_init(&rx)
+        let maxLen = Int(TR_PRIV_IPC_MAX_FRAME_LEN)
+        var body = [UInt8](repeating: 0, count: maxLen)
+        var consumed = 0
+        var msg = tr_priv_ipc_msg_t()
+        let st = wire.withUnsafeBytes { raw in
+            body.withUnsafeMutableBufferPointer { bodyPtr in
+                tr_priv_ipc_rx_next(
+                    &rx,
+                    bodyPtr.baseAddress,
+                    UInt32(maxLen),
+                    raw.baseAddress?.assumingMemoryBound(to: UInt8.self),
+                    raw.count,
+                    &consumed,
+                    &msg
+                )
+            }
+        }
+        XCTAssertEqual(st, TR_PRIV_IPC_RX_FRAME)
+        let pOff = Int(msg.payload_off)
+        XCTAssertEqual(Data(body[pOff ..< pOff + Int(msg.payload_len)]), frame)
     }
 
     func testStatusEndpointAdvertisesStylus() async throws {

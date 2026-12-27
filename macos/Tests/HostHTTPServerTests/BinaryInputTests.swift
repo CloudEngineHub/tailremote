@@ -1,4 +1,5 @@
 import AppKit
+import CTailRTC
 import Foundation
 import XCTest
 @testable import TailRemote
@@ -405,7 +406,7 @@ final class BinaryInputTests: XCTestCase {
         XCTAssertEqual(posted[3].flags, [])
     }
 
-    func testPrivilegedForwardLineForwardsBinaryFrames0x01Through0x08Directly() throws {
+    func testPrivilegedForwardFrameForwardsBinaryFrames0x01Through0x08Directly() throws {
         let frames: [Data] = [
             Self.makeMoveFrame(mods: 0x05, x: 0x8000, y: 0x4000, seq: 101),
             Self.makeButtonFrame(down: true, mods: 0x08, button: 0, x: 0x4000, y: 0xC000, seq: 102),
@@ -417,20 +418,40 @@ final class BinaryInputTests: XCTestCase {
             Self.makeMagnifyFrame(phase: 0, hasPos: true, x: 0x8000, y: 0x4000, amount: 0.0),
         ]
 
+        let maxLen = Int(TR_PRIV_IPC_MAX_FRAME_LEN)
+        var body = [UInt8](repeating: 0, count: maxLen)
         for frame in frames {
-            let line = try XCTUnwrap(PrivilegedInputClient.buildForwardLine(sessionID: "s1", display: 1, data: frame))
-            XCTAssertTrue(line.hasSuffix("\n"))
-            let outer = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any])
-            XCTAssertEqual(outer["session"] as? String, "s1")
-            XCTAssertEqual((outer["display"] as? NSNumber)?.uint32Value, 1)
-            XCTAssertNil(outer["payload"])
-            let b64 = try XCTUnwrap(outer["payloadB64"] as? String)
-            XCTAssertEqual(Data(base64Encoded: b64), frame)
+            let wire = try XCTUnwrap(PrivilegedInputClient.buildForwardFrame(sessionID: "s1", display: 1, data: frame))
+            var rx = tr_priv_ipc_rx_t()
+            tr_priv_ipc_rx_init(&rx)
+            var consumed = 0
+            var msg = tr_priv_ipc_msg_t()
+            let st = wire.withUnsafeBytes { raw in
+                body.withUnsafeMutableBufferPointer { bodyPtr in
+                    tr_priv_ipc_rx_next(
+                        &rx,
+                        bodyPtr.baseAddress,
+                        UInt32(maxLen),
+                        raw.baseAddress?.assumingMemoryBound(to: UInt8.self),
+                        raw.count,
+                        &consumed,
+                        &msg
+                    )
+                }
+            }
+            XCTAssertEqual(st, TR_PRIV_IPC_RX_FRAME)
+            XCTAssertEqual(consumed, wire.count)
+            XCTAssertEqual(msg.opcode, UInt8(TR_PRIV_IPC_OP_FORWARD))
+            XCTAssertEqual(msg.display_id, 1)
+            let sOff = Int(msg.session_off)
+            XCTAssertEqual(String(bytes: body[sOff ..< sOff + Int(msg.session_len)], encoding: .utf8), "s1")
+            let pOff = Int(msg.payload_off)
+            XCTAssertEqual(Data(body[pOff ..< pOff + Int(msg.payload_len)]), frame)
         }
 
-        XCTAssertNil(PrivilegedInputClient.buildForwardLine(sessionID: "s1", display: 1, data: Data()))
-        XCTAssertNil(PrivilegedInputClient.buildForwardLine(sessionID: "s1", display: 1, data: Data([0x09, 0x00])))
-        XCTAssertNil(PrivilegedInputClient.buildForwardLine(
+        XCTAssertNil(PrivilegedInputClient.buildForwardFrame(sessionID: "s1", display: 1, data: Data()))
+        XCTAssertNil(PrivilegedInputClient.buildForwardFrame(sessionID: "s1", display: 1, data: Data([0x09, 0x00])))
+        XCTAssertNil(PrivilegedInputClient.buildForwardFrame(
             sessionID: "s1",
             display: 1,
             data: Data(#"{"type":"key","action":"down","code":"KeyA"}"#.utf8)

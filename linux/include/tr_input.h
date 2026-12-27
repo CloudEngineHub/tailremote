@@ -1,5 +1,7 @@
 #pragma once
 
+#include "../../shared/wire_frames.h"
+
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -59,6 +61,9 @@ void tr_input_magnify(tr_input_t *in, tr_magnify_phase_t phase,
                       bool has_pos, double norm_x, double norm_y, double amount);
 void tr_input_key(tr_input_t *in, const char *dom_code, bool down, uint8_t mods);
 void tr_input_text(tr_input_t *in, const char *utf8_text);
+bool tr_input_handle_wire(tr_input_t *in, tr_wire_seq_t *seq,
+                          const tr_wire_input_t *frame,
+                          bool *out_request_focus);
 void tr_input_release_all(tr_input_t *in);
 
 /* Keep Hyprland / hypridle awake while a viewer session is active. */

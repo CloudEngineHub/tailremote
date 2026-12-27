@@ -163,11 +163,11 @@ void Session::onDataChannelMessageCb(void* ud, const uint8_t* data, size_t len) 
     auto* self = static_cast<Session*>(ud);
     if (!data || len == 0 || self->closed_.load(std::memory_order_acquire)) return;
     self->peerEventCount_.fetch_add(1, std::memory_order_relaxed);
-    if (data[0] >= 0x01 && data[0] <= 0x09) {
+    if (data[0] >= TR_WIRE_OP_MOUSE_MOVE && data[0] <= TR_WIRE_OP_PEN) {
         self->input_.receiveBinary(data, len);
         if (self->textFocus_ &&
-            ((len == 11 && data[0] == 0x03 && data[2] == 0) ||
-             (len == 20 && data[0] == 0x09 && (data[1] & 0x03u) == 0x03u))) {
+            ((len == 11 && data[0] == TR_WIRE_OP_MOUSE_UP && data[2] == 0) ||
+             (len == 20 && data[0] == TR_WIRE_OP_PEN && (data[1] & 0x03u) == TR_WIRE_PEN_UP))) {
             self->textFocus_->request(self->input_.bounds());
         }
         return;
@@ -195,8 +195,9 @@ void Session::onDataChannelMessageCb(void* ud, const uint8_t* data, size_t len) 
                     prev, next, std::memory_order_acq_rel, std::memory_order_relaxed)) {
                 self->input_.release();
                 const bool ok = triggerRemoteSas();
-                const uint8_t frame[2] = {0x14u, ok ? uint8_t{1} : uint8_t{0}};
-                self->sendBinary(frame, sizeof(frame));
+                uint8_t frame[2];
+                const size_t n = tr_wire_encode_sas_result(ok, frame);
+                self->sendBinary(frame, n);
                 break;
             }
         }
@@ -231,17 +232,17 @@ void Session::startVideoLocked(VideoCodec codec, H264Profile h264Profile, Captur
         [this](RECT b) { if (textFocus_) textFocus_->cancel(); input_.setBounds(b); },
         [this] { closeSession(); },
         [this](bool embedded) {
-            const uint8_t frame[2] = {0x10u, embedded ? uint8_t{1} : uint8_t{0}};
-            sendBinary(frame, sizeof(frame));
+            uint8_t frame[2];
+            const size_t n = tr_wire_encode_cursor_embedded(embedded, frame);
+            sendBinary(frame, n);
         },
         [this](const char* shape) {
             if (!shape) return;
             const size_t slen = std::min<size_t>(std::strlen(shape), 255u);
             std::vector<uint8_t> frame(2u + slen);
-            frame[0] = 0x11u;
-            frame[1] = static_cast<uint8_t>(slen);
-            if (slen > 0) std::memcpy(frame.data() + 2, shape, slen);
-            sendBinary(frame);
+            const size_t n = tr_wire_encode_cursor_shape(
+                reinterpret_cast<const uint8_t*>(shape), slen, frame.data(), frame.size());
+            if (n > 0u) sendBinary(frame.data(), n);
         },
         hdr);
     std::lock_guard lock(videoMutex_);

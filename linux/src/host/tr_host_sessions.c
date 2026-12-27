@@ -458,6 +458,8 @@ void tr_host_handle_session_routes(tr_host_t *host, tailhttp_conn_t *conn,
             tr_input_set_output(s->input, s->display_id);
             tr_input_set_portal_stream(s->input, tr_capture_get_portal_session(new_cap),
                                        tr_capture_get_portal_node(new_cap));
+        } else if (host->input) {
+            tr_input_release_all(host->input);
         }
         if (has_bitrate && s->rtc) tailrtc_set_bitrate_limits(s->rtc, 300000u, new_limit);
         atomic_store(&s->force_idr, true);

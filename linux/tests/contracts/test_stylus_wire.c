@@ -1,4 +1,5 @@
 #include "host/tr_host_internal.h"
+#include "input/tr_input_wire.h"
 #include "input/tr_stylus_uinput.h"
 #include "transfer_pacer.h"
 
@@ -77,7 +78,30 @@ void tr_input_mouse_wheel(tr_input_t *in, double dx, double dy) { (void)in; (voi
 void tr_input_magnify(tr_input_t *in, tr_magnify_phase_t phase, bool has_pos, double norm_x, double norm_y, double amount) { (void)in; (void)phase; (void)has_pos; (void)norm_x; (void)norm_y; (void)amount; }
 void tr_input_key(tr_input_t *in, const char *dom_code, bool down, uint8_t mods) { (void)in; (void)dom_code; (void)down; (void)mods; }
 void tr_input_text(tr_input_t *in, const char *utf8_text) { (void)in; (void)utf8_text; }
-void tr_input_release_all(tr_input_t *in) { (void)in; }
+struct tr_input {
+    tr_input_state_t wire_state;
+};
+
+static void fb_move_cb(void *ctx, double nx, double ny) { tr_input_mouse_move((tr_input_t *)ctx, nx, ny); }
+static void fb_btn_cb(void *ctx, uint32_t b, bool down) { tr_input_mouse_button((tr_input_t *)ctx, b, down); }
+
+static const tr_input_wire_backend_t k_fb_wire_backend = {
+    .mouse_move = fb_move_cb,
+    .mouse_button = fb_btn_cb,
+};
+
+bool tr_input_handle_wire(tr_input_t *in, tr_wire_seq_t *seq,
+                          const tr_wire_input_t *frame,
+                          bool *out_request_focus) {
+    if (out_request_focus) *out_request_focus = false;
+    if (!in || !seq || !frame) return false;
+    return tr_input_wire_dispatch_locked(
+        &in->wire_state, seq, frame, &k_fb_wire_backend, in, out_request_focus);
+}
+
+void tr_input_release_all(tr_input_t *in) {
+    if (in) tr_input_state_release_all(&in->wire_state, NULL, NULL);
+}
 void tr_input_set_portal_session(tr_input_t *in, struct tr_portal_session *portal) { (void)in; (void)portal; }
 void tr_input_destroy(tr_input_t *in) { (void)in; }
 
@@ -328,8 +352,9 @@ int main(void) {
     memset(&s, 0, sizeof(s));
     s.host = &host;
     pthread_mutex_init(&s.media_mu, NULL);
-    int dummy_input = 1;
-    s.input = (tr_input_t *)&dummy_input;
+    struct tr_input dummy_input = {0};
+    tr_input_state_init(&dummy_input.wire_state, TR_INPUT_NO_CTRL_KEY);
+    s.input = &dummy_input;
     tr_stylus_uinput_init(&s.stylus);
     s.stylus.disable_uinput = true;
 

@@ -2,27 +2,10 @@
 #include "transfer_pacer.h"
 #include "capture/tr_cursor_hash.h"
 
-#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
-
-static uint16_t read_le16(const uint8_t *p) {
-    return (uint16_t)p[0] | ((uint16_t)p[1] << 8);
-}
-
-static uint32_t read_le32(const uint8_t *p) {
-    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
-           ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
-}
-
-static float read_le_f32(const uint8_t *p) {
-    uint32_t u = read_le32(p);
-    float f = 0.0f;
-    memcpy(&f, &u, sizeof(f));
-    return f;
-}
 
 static void on_encoded_packet(const tr_encoded_pkt_t *pkt, void *userdata) {
     tr_session_t *s = (tr_session_t *)userdata;
@@ -49,10 +32,10 @@ void tr_host_media_cursor_shape(tr_session_t *s, uint8_t shape) {
     if (!s || !s->rtc || shape >= TR_CURSOR_SHAPE_COUNT ||
         (s->cursor_shape_sent && s->cursor_shape == shape)) return;
     const char *name = tr_cursor_shape_name(shape);
-    size_t len = strlen(name);
-    uint8_t frame[32] = {0x11u, (uint8_t)len};
-    memcpy(frame + 2, name, len);
-    if (tailrtc_send_datachannel_binary(s->rtc, frame, len + 2) == 0) {
+    uint8_t frame[32];
+    size_t n = tr_wire_encode_cursor_shape((const uint8_t *)name, strlen(name),
+                                           frame, sizeof(frame));
+    if (n > 0u && tailrtc_send_datachannel_binary(s->rtc, frame, n) == 0) {
         s->cursor_shape_sent = true;
         s->cursor_shape = shape;
     }
@@ -271,8 +254,9 @@ void tr_host_media_on_datachannel_open(tr_session_t *s, const char *label) {
         s->clipboard_revision = 0;
         pthread_mutex_unlock(&s->host->mu);
         tr_transfer_monitor_clipboard(s->host->transfer, clipboard_event, s->host);
-        const uint8_t msg[2] = { 0x10u, 0u };
-        tailrtc_send_datachannel_binary(s->rtc, msg, sizeof(msg));
+        uint8_t msg[2];
+        size_t msg_len = tr_wire_encode_cursor_embedded(false, msg);
+        tailrtc_send_datachannel_binary(s->rtc, msg, msg_len);
         pthread_mutex_lock(&s->media_mu);
         s->cursor_shape_sent = false;
         if (s->cap) tr_capture_request_settle(s->cap);
@@ -296,94 +280,33 @@ static void on_rtc_datachannel_open(void *userdata, const char *label) {
 void tr_host_media_on_datachannel_message(tr_session_t *s, const uint8_t *data, size_t len) {
     if (!s || !data || len == 0 || atomic_load(&s->tearing_down)) return;
 
-    uint8_t op = data[0];
-    tr_input_t *in = s->input ? s->input : (s->host ? s->host->input : NULL);
-
-    if (op == 0x01 && len == 10 && in) {
-        uint32_t seq = read_le32(data + 6);
-        if (seq != 0 && s->last_pointer_seq != 0 && (int32_t)(seq - s->last_pointer_seq) <= 0) {
-            return;
-        }
-        s->last_pointer_seq = seq;
-        if (!tr_stylus_uinput_leave_proximity(&s->stylus, in, true)) return;
-        double nx = (double)read_le16(data + 2) / 65535.0;
-        double ny = (double)read_le16(data + 4) / 65535.0;
-        tr_input_mouse_move(in, nx, ny);
-        return;
-    }
-    if ((op == 0x02 || op == 0x03) && len == 11 && in) {
-        uint8_t button = data[2];
-        double nx = (double)read_le16(data + 3) / 65535.0;
-        double ny = (double)read_le16(data + 5) / 65535.0;
-        s->last_pointer_seq = read_le32(data + 7);
-        tr_stylus_uinput_leave_proximity(&s->stylus, in, false);
-        tr_input_mouse_move(in, nx, ny);
-        tr_input_mouse_button(in, button, op == 0x02);
-        if (op == 0x03 && button == 0) tr_host_focus_request(s);
-        return;
-    }
-    if (op == 0x04 && len == 15 && in) {
-        uint8_t flags = data[2];
-        tr_stylus_uinput_leave_proximity(&s->stylus, in, false);
-        if (flags & 0x02) {
-            double nx = (double)read_le16(data + 3) / 65535.0;
-            double ny = (double)read_le16(data + 5) / 65535.0;
-            tr_input_mouse_move(in, nx, ny);
-        }
-        float dx = read_le_f32(data + 7);
-        float dy = read_le_f32(data + 11);
-        tr_input_mouse_wheel(in, (double)dx, (double)dy);
-        return;
-    }
-    if ((op == 0x05 || op == 0x06) && len >= 5 && in) {
-        uint8_t mods = data[1];
-        uint8_t code_len = data[3];
-        if ((size_t)4 + code_len <= len) {
-            char code[256];
-            memcpy(code, data + 4, code_len);
-            code[code_len] = '\0';
-            tr_input_key(in, code, op == 0x05, mods);
-        }
-        return;
-    }
-    if (op == 0x07 && len >= 3 && in) {
-        uint16_t byte_len = read_le16(data + 1);
-        if (byte_len > 0 && (size_t)3 + byte_len <= len) {
-            char stack_buf[512];
-            char *buf = stack_buf;
-            if ((size_t)byte_len >= sizeof(stack_buf)) {
-                buf = (char *)malloc((size_t)byte_len + 1u);
-                if (!buf) return;
-            }
-            size_t out_len = 0;
-            for (size_t i = 0; i < (size_t)byte_len; i++) {
-                if (data[3 + i] != 0) buf[out_len++] = (char)data[3 + i];
-            }
-            buf[out_len] = '\0';
-            if (out_len > 0) tr_input_text(in, buf);
-            if (buf != stack_buf) free(buf);
-        }
-        return;
-    }
-    if (op == 0x08 && len == 11 && in) {
-        uint8_t phase_raw = data[1];
-        if (phase_raw > 2) return;
-        tr_stylus_uinput_leave_proximity(&s->stylus, in, false);
-        tr_magnify_phase_t phase = (phase_raw == 0) ? TR_MAGNIFY_BEGIN
-                                 : (phase_raw == 1) ? TR_MAGNIFY_CHANGE
-                                                    : TR_MAGNIFY_END;
-        bool has_pos = (data[2] & 0x01u) != 0;
-        double nx = has_pos ? (double)read_le16(data + 3) / 65535.0 : 0.5;
-        double ny = has_pos ? (double)read_le16(data + 5) / 65535.0 : 0.5;
-        float amount_f = read_le_f32(data + 7);
-        double amount = isfinite(amount_f) ? (double)amount_f : 0.0;
-        tr_input_magnify(in, phase, has_pos, nx, ny, amount);
-        return;
-    }
-    if (op == 0x09 && len == 20) {
+    if (data[0] == TR_WIRE_OP_PEN) {
+        tr_input_t *in = s->input ? s->input : (s->host ? s->host->input : NULL);
         bool pen_up = false;
         tr_stylus_uinput_handle(&s->stylus, data, len, in, &pen_up);
         if (pen_up) tr_host_focus_request(s);
+        return;
+    }
+    if (data[0] >= TR_WIRE_OP_MOUSE_MOVE && data[0] < TR_WIRE_OP_PEN) {
+        tr_wire_input_t frame;
+        if (!tr_wire_parse_input(data, len, &frame)) return;
+        tr_input_t *in = s->input ? s->input : (s->host ? s->host->input : NULL);
+        if (!in) return;
+        if (frame.op == TR_WIRE_OP_MOUSE_MOVE) {
+            tr_wire_seq_t probe = s->pointer_seq;
+            if (!tr_wire_seq_accept_move(&probe, frame.u.mouse_move.seq)) return;
+            if (!tr_stylus_uinput_leave_proximity(&s->stylus, in, true)) return;
+        } else if (frame.op == TR_WIRE_OP_MOUSE_DOWN ||
+                   frame.op == TR_WIRE_OP_MOUSE_UP ||
+                   frame.op == TR_WIRE_OP_WHEEL ||
+                   frame.op == TR_WIRE_OP_MAGNIFY) {
+            tr_stylus_uinput_leave_proximity(&s->stylus, in, false);
+        }
+        bool request_focus = false;
+        (void)tr_input_handle_wire(in, &s->pointer_seq, &frame, &request_focus);
+        if (request_focus) {
+            tr_host_focus_request(s);
+        }
         return;
     }
 

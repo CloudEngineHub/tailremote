@@ -1,4 +1,5 @@
 #include "host/tr_host_internal.h"
+#include "input/tr_input_wire.h"
 #include "transfer_pacer.h"
 
 #include <math.h>
@@ -100,30 +101,35 @@ void tailrtc_destroy(tailrtc_t *rtc) { (void)rtc; }
 int tailrtc_send_video_frame_ex(tailrtc_t *rtc, const tailrtc_video_frame_t *frame) { (void)rtc; (void)frame; return 0; }
 int tailrtc_send_audio_packet(tailrtc_t *rtc, const uint8_t *opus_data, size_t len, uint32_t rtp_ts_48khz) { (void)rtc; (void)opus_data; (void)len; (void)rtp_ts_48khz; return 0; }
 
-void tr_input_mouse_move(tr_input_t *in, double norm_x, double norm_y) {
-    (void)in;
+struct tr_input {
+    pthread_mutex_t lock;
+    tr_input_state_t wire_state;
+};
+
+static void rec_mouse_move(void *ctx, double norm_x, double norm_y) {
+    (void)ctx;
     g_rec.mouse_move_calls++;
     g_rec.mouse_x = norm_x;
     g_rec.mouse_y = norm_y;
 }
 
-void tr_input_mouse_button(tr_input_t *in, uint32_t button_index, bool down) {
-    (void)in;
+static void rec_mouse_button(void *ctx, uint32_t button_index, bool down) {
+    (void)ctx;
     g_rec.mouse_button_calls++;
     g_rec.mouse_button = button_index;
     g_rec.mouse_down = down;
 }
 
-void tr_input_mouse_wheel(tr_input_t *in, double dx, double dy) {
-    (void)in;
+static void rec_mouse_wheel(void *ctx, double dx, double dy) {
+    (void)ctx;
     g_rec.mouse_wheel_calls++;
     g_rec.wheel_dx = dx;
     g_rec.wheel_dy = dy;
 }
 
-void tr_input_magnify(tr_input_t *in, tr_magnify_phase_t phase,
-                      bool has_pos, double norm_x, double norm_y, double amount) {
-    (void)in;
+static void rec_magnify(void *ctx, tr_magnify_phase_t phase,
+                        bool has_pos, double norm_x, double norm_y, double amount) {
+    (void)ctx;
     g_rec.magnify_calls++;
     g_rec.magnify_phase = phase;
     g_rec.magnify_has_pos = has_pos;
@@ -132,16 +138,16 @@ void tr_input_magnify(tr_input_t *in, tr_magnify_phase_t phase,
     g_rec.magnify_amount = amount;
 }
 
-void tr_input_key(tr_input_t *in, const char *dom_code, bool down, uint8_t mods) {
-    (void)in;
+static void rec_key(void *ctx, const char *dom_code, bool down, uint8_t mods) {
+    (void)ctx;
     g_rec.key_calls++;
     snprintf(g_rec.key_code, sizeof(g_rec.key_code), "%s", dom_code ? dom_code : "");
     g_rec.key_down = down;
     g_rec.key_mods = mods;
 }
 
-void tr_input_text(tr_input_t *in, const char *utf8_text) {
-    (void)in;
+static void rec_text(void *ctx, const char *utf8_text) {
+    (void)ctx;
     g_rec.text_calls++;
     size_t n = utf8_text ? strlen(utf8_text) : 0u;
     g_rec.text_len = n;
@@ -150,7 +156,41 @@ void tr_input_text(tr_input_t *in, const char *utf8_text) {
     g_rec.text_buf[n] = '\0';
 }
 
-void tr_input_release_all(tr_input_t *in) { (void)in; }
+static const tr_input_wire_backend_t k_rec_wire_backend = {
+    .mouse_move = rec_mouse_move,
+    .mouse_button = rec_mouse_button,
+    .mouse_wheel = rec_mouse_wheel,
+    .magnify = rec_magnify,
+    .key = rec_key,
+    .text = rec_text,
+};
+
+bool tr_input_handle_wire(tr_input_t *in, tr_wire_seq_t *seq,
+                          const tr_wire_input_t *frame,
+                          bool *out_request_focus) {
+    if (out_request_focus) *out_request_focus = false;
+    if (!in || !seq || !frame) return false;
+    pthread_mutex_lock(&in->lock);
+    bool ok = tr_input_wire_dispatch_locked(
+        &in->wire_state, seq, frame, &k_rec_wire_backend, in, out_request_focus);
+    pthread_mutex_unlock(&in->lock);
+    return ok;
+}
+
+void tr_input_mouse_move(tr_input_t *in, double norm_x, double norm_y) {
+    rec_mouse_move(in, norm_x, norm_y);
+}
+
+void tr_input_mouse_button(tr_input_t *in, uint32_t button_index, bool down) {
+    rec_mouse_button(in, button_index, down);
+}
+
+void tr_input_release_all(tr_input_t *in) {
+    if (!in) return;
+    pthread_mutex_lock(&in->lock);
+    tr_input_state_release_all(&in->wire_state, NULL, NULL);
+    pthread_mutex_unlock(&in->lock);
+}
 void tr_input_set_portal_session(tr_input_t *in, struct tr_portal_session *portal) { (void)in; (void)portal; }
 void tr_input_destroy(tr_input_t *in) { (void)in; }
 
@@ -234,9 +274,11 @@ int main(void) {
     pthread_mutex_init(&s.media_mu, NULL);
     tr_stylus_uinput_init(&s.stylus);
     int dummy_rtc = 1;
-    int dummy_input = 1;
+    struct tr_input dummy_input = {0};
+    pthread_mutex_init(&dummy_input.lock, NULL);
+    tr_input_state_init(&dummy_input.wire_state, TR_INPUT_NO_CTRL_KEY);
     s.rtc = (tailrtc_t *)&dummy_rtc;
-    s.input = (tr_input_t *)&dummy_input;
+    s.input = &dummy_input;
     s.cap = &g_rec.capture;
 
     reset_rec();
@@ -377,6 +419,7 @@ int main(void) {
     CHECK(g_rec.encode_calls == 3 && !g_rec.idr);
 
     tr_stylus_uinput_destroy(&s.stylus, NULL);
+    pthread_mutex_destroy(&dummy_input.lock);
     pthread_mutex_destroy(&s.media_mu);
     pthread_mutex_destroy(&host.mu);
     puts("test_host_media_wire: all checks passed");
