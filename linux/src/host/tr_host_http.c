@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #define TR_AUTH_MAX_FAILS            5
 #define TR_AUTH_WINDOW_MS            60000ULL
@@ -39,10 +40,18 @@ void tr_host_get_caller_ip(const tr_host_t *host, const tailhttp_req_t *req, boo
 }
 
 bool tr_host_is_local_request(const tr_host_t *host, const tailhttp_req_t *req, bool is_direct_req) {
-    if (!host || !req || is_direct_req || host->cfg.direct_mode) return false;
+    if (!host || !req || (is_direct_req && !host->cfg.direct_mode)) return false;
     if (!is_loopback_ip(req->peer_ip)) return false;
-    if (tailhttp_header(req, "X-Forwarded-For") != NULL) return false;
-    const char *host_hdr = tailhttp_header(req, "Host");
+    if (tailhttp_header(req, "X-Forwarded-For") != NULL ||
+        tailhttp_header(req, "Forwarded") != NULL ||
+        tailhttp_header(req, "X-Real-IP") != NULL) return false;
+    const char *host_hdr = NULL;
+    for (size_t i = 0; i < req->header_count; ++i) {
+        if (req->headers[i].name && strcasecmp(req->headers[i].name, "Host") == 0) {
+            if (host_hdr != NULL) return false;
+            host_hdr = req->headers[i].value;
+        }
+    }
     if (!host_hdr || !host_hdr[0]) return false;
     uint16_t bound_port = host->http ? tailhttp_port(host->http) : host->cfg.port;
     char expected_host[64];
@@ -383,7 +392,9 @@ static void host_handle_request(tr_host_t *host, tailhttp_conn_t *conn,
     uint64_t direct_auth_gen = 0;
     bool direct_cookie_auth = false;
     bool clear_stale_cookie = false;
-    if (is_direct_req) {
+    bool local_direct_status = local && host->cfg.direct_mode &&
+        strcmp(req->method, "GET") == 0 && strcmp(req->path, "/api/status") == 0;
+    if (is_direct_req && !local_direct_status) {
         if (strcmp(req->method, "GET") == 0 &&
             (strncmp(req->path, "/T/", 3) == 0 || strncmp(req->path, "/t/", 3) == 0)) {
             const char *ptok = req->path + 3;

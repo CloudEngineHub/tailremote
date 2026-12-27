@@ -488,14 +488,12 @@ int tr_host_start(tr_host_t *host) {
     host->stopping = false;
     pthread_mutex_unlock(&host->mu);
 
-    if (!host->cfg.direct_mode) {
-        if (!tr_host_generate_random_hex(host->local_key, TR_LOCAL_KEY_BYTES) ||
-            !tr_settings_write_local_key(host->local_key)) {
-            host->local_key[0] = '\0';
-            return -1;
-        }
-        host->local_key_written = true;
+    if (!tr_host_generate_random_hex(host->local_key, TR_LOCAL_KEY_BYTES) ||
+        !tr_settings_write_local_key(host->local_key)) {
+        host->local_key[0] = '\0';
+        return -1;
     }
+    host->local_key_written = true;
 
     if (host->cfg.headless) {
         tr_display_t d[4];

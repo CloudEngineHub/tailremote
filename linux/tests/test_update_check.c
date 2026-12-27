@@ -501,7 +501,7 @@ static void cleanup_http_contract(void) {
     }
     if (g_http_cleanup.tmpdir[0]) {
         static const char *const kFiles[] = {
-            "launched", "fail_term", "settings.json",
+            "launched", "fail_term", "settings.json", "local.key", "local.key.lock",
             "bin/omarchy-launch-floating-terminal-with-presentation", "bin/curl",
             "web/index.html"
         };
