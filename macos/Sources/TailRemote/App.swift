@@ -193,7 +193,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     catch { self.host.displayError = error.localizedDescription }
                     self.mainWindow?.model.refreshLocal()
                 }
-                self.updater.startAutomaticChecks()
                 self.startTailnetObservers()
                 await self.connectTailnet()
             } catch {

@@ -345,7 +345,9 @@ final class HubViewModel {
             completion?()
             return
         }
-        updater.checkIfStale()
+        if !background {
+            updater.checkIfStale()
+        }
         guard !refreshInFlight else {
             completion?()
             return

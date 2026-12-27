@@ -143,6 +143,7 @@ struct tr_host {
     uint64_t update_checked_ms;
     bool update_refresh_requested;
     bool update_install_requested;
+    bool update_check_in_flight;
     char update_error[128];
     bool update_launching;
     uint64_t update_launch_ms;
@@ -166,6 +167,7 @@ struct tr_host {
     pthread_mutex_t reaper_mu;
     pthread_cond_t reaper_cv;
     bool reaper_stop;
+    bool reaper_wake;
     atomic_bool update_stop;
 };
 
@@ -195,6 +197,7 @@ int tr_host_start_http(tr_host_t *host);
 
 /* tr_host_status.c */
 void tr_host_write_display_json(tr_jb_t *jb, const tr_display_t *d, bool hdr, tr_capture_backend_t backend);
+void tr_host_request_update_refresh(tr_host_t *host);
 void tr_host_handle_status(tr_host_t *host, tailhttp_conn_t *conn,
                            const tailhttp_req_t *req, bool is_direct_req);
 void tr_host_handle_update_install(tr_host_t *host, tailhttp_conn_t *conn);

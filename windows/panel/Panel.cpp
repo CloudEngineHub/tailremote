@@ -146,7 +146,6 @@ static LRESULT onCreate(HWND w) {
     SetTimer(w, 1, 2000, nullptr);
     SetTimer(w, 3, 8000, nullptr);
     SetTimer(w, 5, (startupManualCheck || startupSilentCheck || startupShowVddGuide) ? 600 : 5000, nullptr);
-    SetTimer(w, 6, 24u * 60u * 60u * 1000u, nullptr);
     refresh();
     beginDiscovery();
     return 0;
@@ -418,7 +417,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM a, LPARAM b) {
         return handlePanelTimer(w, a);
     case WM_DESTROY:
         RemovePropW(w, L"TailRemote.ApiPort");
-        for (UINT_PTR tid : {1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u, 9u, 11u, 12u, 13u, 14u})
+        for (UINT_PTR tid : {1u, 2u, 3u, 4u, 5u, 7u, 8u, 9u, 11u, 12u, 13u, 14u})
             KillTimer(w, tid);
         if (portWindow && IsWindow(portWindow))
             DestroyWindow(portWindow);

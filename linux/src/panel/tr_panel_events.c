@@ -577,7 +577,10 @@ static void on_keyboard_enter(void *data, struct wl_keyboard *kbd, uint32_t seri
                               struct wl_surface *surface, struct wl_array *keys) {
     (void)kbd; (void)serial; (void)surface; (void)keys;
     tr_wl_panel_t *p = (tr_wl_panel_t *)data;
-    if (p->cfg.fuzz_steps <= 0) tr_panel_start_refresh_async(p);
+    if (p->cfg.fuzz_steps <= 0) {
+        p->refresh_check_update = true;
+        tr_panel_start_refresh_async(p);
+    }
 }
 
 static void on_keyboard_leave(void *data, struct wl_keyboard *kbd, uint32_t serial,
@@ -668,9 +671,10 @@ static void on_keyboard_key(void *data, struct wl_keyboard *kbd, uint32_t serial
         p->running = false;
     } else if (key == TR_KEY_F5 || (key == TR_KEY_R && ctrl_or_super)) {
         if (p->cfg.fuzz_steps > 0) {
-            tr_panel_refresh_live_state(&p->state, p->cfg.host_port, true);
+            tr_panel_refresh_live_state(&p->state, p->cfg.host_port, true, false);
             tr_panel_relayout(p);
         } else {
+            p->refresh_check_update = true;
             tr_panel_start_refresh_async(p);
             tr_panel_start_peer_probe_async(p);
         }

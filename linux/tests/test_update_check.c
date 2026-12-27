@@ -342,9 +342,8 @@ static void write_exec_script(const char *path, const char *body) {
 
 typedef struct {
     int srv_fd;
-    atomic_bool allow_manifest;
-    atomic_int release;
-    atomic_bool stop;
+    atomic_bool allow_manifest, stop;
+    atomic_int release, req_count;
 } manifest_srv_ctx_t;
 
 static void *manifest_server_thread(void *arg) {
@@ -359,6 +358,7 @@ static void *manifest_server_thread(void *arg) {
         if (poll(&pfd, 1, 50) <= 0) continue;
         int cfd = accept(ctx->srv_fd, NULL, NULL);
         if (cfd < 0) continue;
+        atomic_fetch_add(&ctx->req_count, 1);
         char req_buf[1024];
         (void)recv(cfd, req_buf, sizeof(req_buf), 0);
         while (!atomic_load(&ctx->allow_manifest) && !atomic_load(&ctx->stop)) nap_ms(20);
@@ -553,6 +553,7 @@ static void test_http_update_contract(const char *host_bin) {
     uint16_t host_port = bind_ephemeral_port(NULL);
 
     atomic_store(&g_http_cleanup.mctx.allow_manifest, false);
+    atomic_store(&g_http_cleanup.mctx.req_count, 0);
     atomic_store(&g_http_cleanup.mctx.stop, false);
     CHECK(pthread_create(&g_http_cleanup.mth, NULL, manifest_server_thread, &g_http_cleanup.mctx) == 0);
     g_http_cleanup.mth_started = true;
@@ -605,22 +606,22 @@ static void test_http_update_contract(const char *host_bin) {
     CHECK(http_req(host_port, "POST", "/api/auth", origin, NULL, "{\"token\":\"TEST12\"}",
                    resp, sizeof(resp), &body) == 200);
 
-    /* Idle /api/status omits "available" and /api/update/install returns 409 */
+    /* Passive /api/status omits "available", /api/update/install returns 409, and neither triggers a fetch */
     CHECK(http_req(host_port, "GET", "/api/status", NULL, "TEST12", NULL,
                    resp, sizeof(resp), &body) == 200);
     tr_jv_t *root = tr_json_parse(body, strlen(body));
     CHECK(root != NULL);
     const tr_jv_t *upd = tr_jv_get(root, "update");
-    CHECK(upd != NULL);
-    CHECK(strcmp(tr_jv_str(tr_jv_get(upd, "state"), ""), "idle") == 0);
+    CHECK(upd != NULL && strcmp(tr_jv_str(tr_jv_get(upd, "state"), ""), "idle") == 0);
     CHECK(tr_jv_get(upd, "available") == NULL);
     tr_json_free(root);
 
     CHECK(http_req(host_port, "POST", "/api/update/install", origin, "TEST12", NULL,
                    resp, sizeof(resp), &body) == 409);
-
-    /* Release manifest and wait for update availability */
+    nap_ms(1200);
+    CHECK(atomic_load(&g_http_cleanup.mctx.req_count) == 0);
     atomic_store(&g_http_cleanup.mctx.allow_manifest, true);
+    CHECK(http_req(host_port, "GET", "/", NULL, "TEST12", NULL, resp, sizeof(resp), &body) == 200);
     bool got_avail = false;
     for (int i = 0; i < 80; ++i) {
         st = http_req(host_port, "GET", "/api/status", NULL, "TEST12", NULL,
@@ -641,6 +642,7 @@ static void test_http_update_contract(const char *host_bin) {
         nap_ms(50);
     }
     CHECK(got_avail);
+    CHECK(atomic_load(&g_http_cleanup.mctx.req_count) == 1);
 
     /* Wrong Origin is rejected even when authenticated */
     CHECK(http_req(host_port, "POST", "/api/update/install", "http://evil.example", "TEST12", NULL,

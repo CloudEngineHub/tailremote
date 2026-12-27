@@ -112,6 +112,7 @@ void tr_host_handle_offer(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp
                             "session-locked", false);
         return;
     }
+    tr_host_request_update_refresh(host);
     tr_jv_t *body = tr_json_parse(req->body ? req->body : "", req->body_len);
     if (!tr_jv_is_obj(body)) {
         tr_json_free(body);

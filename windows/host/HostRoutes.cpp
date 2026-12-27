@@ -401,7 +401,6 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state) {
         return doc;
     };
     srv.Get("/api/status", [&, buildStatusDoc](const Req& r, Res& res){
-        if (!test) updaterMgr.checkIfStale(resolvedLanguage(), skippedUpdateVersion());
         auto doc = buildStatusDoc(r);
         reply(res, doc);
     });
@@ -735,6 +734,7 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, HostState& state) {
             allowInline = bootstrapped || isDirectCookieValid(r, tok);
         }
         if (allowInline && r.method == "GET") {
+            if (!test) updaterMgr.checkIfStale(resolvedLanguage(), skippedUpdateVersion());
             std::string html = readSmallFile(fs::join(web, L"index.html"));
             auto pos = html.find("<script");
             if (!html.empty() && pos != std::string::npos) {

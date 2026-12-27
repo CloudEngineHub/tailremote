@@ -126,9 +126,6 @@ LRESULT handlePanelTimer(HWND w, UINT_PTR timer) {
             startUpdateCheck(manual);
         }
     }
-    if (timer == 6) {
-        startUpdateCheck(false);
-    }
     return 0;
 }
 

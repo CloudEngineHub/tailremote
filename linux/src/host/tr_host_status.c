@@ -281,22 +281,25 @@ static char *build_status_json(tr_host_t *host, const tailhttp_req_t *req, bool 
     return tr_jb_take(&jb, out_len);
 }
 
-static void request_update_refresh(tr_host_t *host) {
+void tr_host_request_update_refresh(tr_host_t *host) {
     pthread_mutex_lock(&host->mu);
     uint64_t now = tr_host_now_ms();
-    bool stale = !host->update_checked_ms || now - host->update_checked_ms >= 300000ULL;
+    bool stale = !host->update_check_in_flight &&
+                 !host->update_refresh_requested &&
+                 (!host->update_checked_ms || now - host->update_checked_ms >= 300000ULL);
     if (stale) host->update_refresh_requested = true;
     pthread_mutex_unlock(&host->mu);
-    if (stale) {
-        pthread_mutex_lock(&host->reaper_mu);
-        pthread_cond_signal(&host->reaper_cv);
-        pthread_mutex_unlock(&host->reaper_mu);
-    }
+    if (stale) tr_host_wake_reaper(host);
 }
 
 void tr_host_handle_status(tr_host_t *host, tailhttp_conn_t *conn,
                            const tailhttp_req_t *req, bool is_direct_req) {
-    request_update_refresh(host);
+    char check_upd[8] = {0};
+    if (req && tr_host_is_local_request(host, req, is_direct_req) &&
+        tailhttp_query_param(req, "checkUpdate", check_upd, sizeof(check_upd)) &&
+        strcmp(check_upd, "1") == 0) {
+        tr_host_request_update_refresh(host);
+    }
     tr_host_reap_stale_sessions(host);
     size_t jlen = 0;
     char *json = build_status_json(host, req, is_direct_req, &jlen);
@@ -342,11 +345,7 @@ void tr_host_handle_update_install(tr_host_t *host, tailhttp_conn_t *conn) {
         return;
     }
 
-    if (!already_launched) {
-        pthread_mutex_lock(&host->reaper_mu);
-        pthread_cond_signal(&host->reaper_cv);
-        pthread_mutex_unlock(&host->reaper_mu);
-    }
+    if (!already_launched) tr_host_wake_reaper(host);
 
     tr_jb_t jb;
     tr_jb_init(&jb, 512);
@@ -369,7 +368,9 @@ void tr_host_handle_update_install(tr_host_t *host, tailhttp_conn_t *conn) {
 
 void tr_host_handle_index_html(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp_req_t *req,
                                bool is_direct_req, bool inline_status, const char *extra_headers) {
-    request_update_refresh(host);
+    if (inline_status && strcmp(req->method, "GET") == 0) {
+        tr_host_request_update_refresh(host);
+    }
     static const char kFrameHeaders[] =
         "X-Frame-Options: DENY\r\n"
         "Content-Security-Policy: frame-ancestors 'none'\r\n";

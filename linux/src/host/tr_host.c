@@ -216,6 +216,7 @@ bool tr_host_detach_session_locked(tr_host_t *host, tr_session_t *s) {
 void tr_host_wake_reaper(tr_host_t *host) {
     if (!host) return;
     pthread_mutex_lock(&host->reaper_mu);
+    host->reaper_wake = true;
     pthread_cond_signal(&host->reaper_cv);
     pthread_mutex_unlock(&host->reaper_mu);
 }
@@ -307,24 +308,20 @@ static void cleanup_idle_virtual_display(tr_host_t *host) {
     pthread_mutex_unlock(&host->vdisp_mu);
 }
 
-static uint64_t run_update_check(tr_host_t *host, uint64_t now) {
-    pthread_mutex_lock(&host->mu);
-    tr_update_info_t info = host->update;
-    uint64_t checked = host->update_checked_ms;
-    host->update_checked_ms = now;
-    pthread_mutex_unlock(&host->mu);
-    if (!tr_update_refresh_if_stale(TAILREMOTE_VERSION, &host->update_stop, &info, &checked, now, 0))
-        return now + 30ULL * 60ULL * 1000ULL;
+static void run_update_check(tr_host_t *host, tr_update_info_t *info, uint64_t checked, uint64_t now) {
+    bool ok = tr_update_refresh_if_stale(TAILREMOTE_VERSION, &host->update_stop, info, &checked, now, 0);
 
     char notify_ver[64] = {0};
     pthread_mutex_lock(&host->mu);
-    if (!host->stopping) {
-        host->update = info;
-        if (info.available && info.latest[0] &&
-            strcmp(host->notified_update_version, info.latest) != 0) {
+    host->update_check_in_flight = false;
+    host->update_checked_ms = tr_host_now_ms();
+    if (ok && !host->stopping) {
+        host->update = *info;
+        if (info->available && info->latest[0] &&
+            strcmp(host->notified_update_version, info->latest) != 0) {
             snprintf(host->notified_update_version, sizeof(host->notified_update_version),
-                     "%s", info.latest);
-            snprintf(notify_ver, sizeof(notify_ver), "%s", info.latest);
+                     "%s", info->latest);
+            snprintf(notify_ver, sizeof(notify_ver), "%s", info->latest);
         }
     }
     pthread_mutex_unlock(&host->mu);
@@ -336,15 +333,12 @@ static uint64_t run_update_check(tr_host_t *host, uint64_t now) {
                  notify_ver);
         (void)tr_omarchy_notify("TailRemote update available", body);
     }
-    return now + 6ULL * 3600ULL * 1000ULL;
 }
 
 static void *reaper_thread_main(void *arg) {
     tr_host_t *host = (tr_host_t *)arg;
     uint64_t start_ms = tr_host_now_ms();
     uint64_t last_ts_check_ms = start_ms;
-    const char *upd_env = getenv("TAILREMOTE_UPDATE_URL");
-    uint64_t next_update_check_ms = start_ms + ((upd_env && upd_env[0]) ? 1000ULL : 5000ULL);
     bool ts_needs_recovery = false;
 
     pthread_mutex_lock(&host->mu);
@@ -364,13 +358,14 @@ static void *reaper_thread_main(void *arg) {
         pthread_mutex_lock(&host->reaper_mu);
         if (host->reaper_stop) break;
 
-        struct timespec ts;
-        clock_gettime(CLOCK_MONOTONIC, &ts);
-        uint64_t cur_ms = tr_host_now_ms();
-        bool update_soon = (next_update_check_ms <= cur_ms + 2000ULL);
-        ts.tv_sec += (idle_pending || update_soon) ? 1 : (ts_needs_recovery ? 4 : 5);
-        pthread_cond_timedwait(&host->reaper_cv, &host->reaper_mu, &ts);
-        if (host->reaper_stop) break;
+        if (!host->reaper_wake) {
+            struct timespec ts;
+            clock_gettime(CLOCK_MONOTONIC, &ts);
+            ts.tv_sec += idle_pending ? 1 : (ts_needs_recovery ? 4 : 5);
+            pthread_cond_timedwait(&host->reaper_cv, &host->reaper_mu, &ts);
+            if (host->reaper_stop) break;
+        }
+        host->reaper_wake = false;
         pthread_mutex_unlock(&host->reaper_mu);
 
         tr_host_reap_stale_sessions(host);
@@ -388,9 +383,16 @@ static void *reaper_thread_main(void *arg) {
         host->update_refresh_requested = false;
         host->update_install_requested = false;
         bool stale_install = !host->update_checked_ms || now - host->update_checked_ms >= 60000ULL;
+        bool do_update_check = refresh_update || (install_update && stale_install);
+        tr_update_info_t upd_info = host->update;
+        uint64_t upd_checked = host->update_checked_ms;
+        if (do_update_check) {
+            host->update_check_in_flight = true;
+            host->update_checked_ms = now;
+        }
         pthread_mutex_unlock(&host->mu);
-        if (now >= next_update_check_ms || refresh_update || (install_update && stale_install)) {
-            next_update_check_ms = run_update_check(host, tr_host_now_ms());
+        if (do_update_check) {
+            run_update_check(host, &upd_info, upd_checked, now);
         }
 
         if (install_update) {

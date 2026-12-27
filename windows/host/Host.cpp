@@ -32,7 +32,8 @@ JsonDoc parseBody(const std::string& text) {
 }
 void registerPeersRoute(http::Server& server, HostState& state, std::function<void()> onLocalRequest) {
     server.Get("/api/peers", [&state, onLocalRequest = std::move(onLocalRequest)](const Req& r, Res& res) {
-        if (onLocalRequest && state.local && state.local(r)) onLocalRequest();
+        const bool refresh = r.has_param("refresh") && r.get_param_value("refresh") == "1";
+        if (refresh && onLocalRequest && state.local && state.local(r)) onLocalRequest();
         std::vector<TailnetPeer> peers;
         bool online = false;
         {
@@ -68,7 +69,6 @@ void registerPeersRoute(http::Server& server, HostState& state, std::function<vo
         };
         if (!online) return writePeers({}, true);
 
-        const bool refresh = r.has_param("refresh") && r.get_param_value("refresh") == "1";
         writePeers(state.peerCache.get(peers, refresh), true);
     });
 }
@@ -578,9 +578,6 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
                 HRESULT hrCom = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
                 rtc.ensureHevcSupported();
                 if (SUCCEEDED(hrCom)) CoUninitialize();
-            }
-            if (!test && (ticks == 50 || ticks % 108000 == 0)) {
-                updaterMgr.checkAsync(resolvedLanguage(), skippedUpdateVersion());
             }
             if (hasSessions && ticks % 2 == 0) {
                 if (auto event = transfer.pollClipboard()) {

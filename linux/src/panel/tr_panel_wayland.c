@@ -210,6 +210,7 @@ typedef struct {
     tr_wl_panel_t *panel;
     uint16_t host_port;
     bool fuzz_mode;
+    bool check_update;
 } tr_refresh_job_t;
 
 static void *refresh_worker_main(void *arg) {
@@ -218,7 +219,7 @@ static void *refresh_worker_main(void *arg) {
 
     tr_panel_state_t *snap = (tr_panel_state_t *)calloc(1, sizeof(*snap));
     if (snap) {
-        tr_panel_refresh_live_state(snap, job->host_port, job->fuzz_mode);
+        tr_panel_refresh_live_state(snap, job->host_port, job->fuzz_mode, job->check_update);
     }
 
     if (p->refresh_mu_init) {
@@ -260,6 +261,8 @@ void tr_panel_start_refresh_async(tr_wl_panel_t *p) {
     job->panel = p;
     job->host_port = p->cfg.host_port;
     job->fuzz_mode = (p->cfg.fuzz_steps > 0);
+    job->check_update = p->refresh_check_update;
+    p->refresh_check_update = false;
     p->refresh_start_gen = p->refresh_gen;
 
     pthread_mutex_lock(&p->refresh_mu);
@@ -501,7 +504,7 @@ int tr_panel_run(const tr_panel_config_t *cfg) {
         p.next_probe_ms = tr_panel_monotonic_ms();
     }
     if (p.cfg.fuzz_steps > 0) {
-        tr_panel_refresh_live_state(&p.state, p.cfg.host_port, true);
+        tr_panel_refresh_live_state(&p.state, p.cfg.host_port, true, false);
     } else {
         tr_panel_init_state_defaults(&p.state);
     }
@@ -510,6 +513,7 @@ int tr_panel_run(const tr_panel_config_t *cfg) {
     tr_panel_compute_layout(&p.gfx, p.width, p.height, &p.state, &p.layout);
     p.last_refresh_ms = tr_panel_monotonic_ms();
     if (p.cfg.fuzz_steps == 0) {
+        p.refresh_check_update = true;
         tr_panel_start_refresh_async(&p);
     }
     tr_panel_theme_watch_init(&p);
@@ -647,7 +651,7 @@ int tr_panel_run(const tr_panel_config_t *cfg) {
         tr_panel_poll_refresh_result(&p);
         if (now - p.last_refresh_ms >= 4000) {
             if (p.cfg.fuzz_steps > 0) {
-                tr_panel_refresh_live_state(&p.state, p.cfg.host_port, true);
+                tr_panel_refresh_live_state(&p.state, p.cfg.host_port, true, false);
                 tr_panel_relayout(&p);
             } else if (!p.refresh_thread_active) {
                 tr_panel_start_refresh_async(&p);

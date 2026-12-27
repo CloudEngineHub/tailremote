@@ -368,12 +368,13 @@ bool tr_panel_local_http_request(uint16_t port, const char *method, const char *
     return status > 0;
 }
 
-static bool fetch_local_status_port(uint16_t port, tr_panel_state_t *st) {
+static bool fetch_local_status_port(uint16_t port, tr_panel_state_t *st, bool check_update) {
     char buf[32768];
     const char *body = NULL;
     size_t blen = 0;
     int status = 0;
-    if (!tr_panel_local_http_request(port, "GET", "/api/status", NULL, 350,
+    const char *path = check_update ? "/api/status?checkUpdate=1" : "/api/status";
+    if (!tr_panel_local_http_request(port, "GET", path, NULL, 350,
                                      buf, sizeof(buf), &body, &blen, &status) ||
         status != 200 || blen == 0) {
         return false;
@@ -542,7 +543,8 @@ void tr_panel_init_state_defaults(tr_panel_state_t *st) {
     }
 }
 
-void tr_panel_refresh_live_state(tr_panel_state_t *st, uint16_t host_port, bool fuzz_mode) {
+void tr_panel_refresh_live_state(tr_panel_state_t *st, uint16_t host_port, bool fuzz_mode,
+                                 bool check_update) {
     if (!st->version[0]) {
         snprintf(st->version, sizeof(st->version), "%s", TAILREMOTE_VERSION);
     }
@@ -556,8 +558,8 @@ void tr_panel_refresh_live_state(tr_panel_state_t *st, uint16_t host_port, bool 
 
     st->host_running = false;
     uint16_t p1 = host_port ? host_port : 7442;
-    if (!fetch_local_status_port(p1, st) && p1 != TR_TS_DEFAULT_HTTPS_PORT) {
-        (void)fetch_local_status_port(TR_TS_DEFAULT_HTTPS_PORT, st);
+    if (!fetch_local_status_port(p1, st, check_update) && p1 != TR_TS_DEFAULT_HTTPS_PORT) {
+        (void)fetch_local_status_port(TR_TS_DEFAULT_HTTPS_PORT, st, check_update);
     }
 
     /* Refresh displays directly if host HTTP wasn't reachable */
