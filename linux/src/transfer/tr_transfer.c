@@ -1,5 +1,6 @@
 #include "tr_transfer_internal.h"
 #include "tailhttp/tailhttp.h"
+#include "../../../shared/transfer_path.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -115,58 +116,23 @@ void tr_transfer_resolve_user_dir(const char *env_override, const char *subdir, 
     mkdir(out, 0700);
 }
 
-static size_t bidi_utf8_len(const unsigned char *p) {
-    if (p[0] == 0xD8 && p[1] == 0x9C) return 2;
-    if (p[0] == 0xE2 && p[1] == 0x80 &&
-        (p[2] == 0x8E || p[2] == 0x8F || (p[2] >= 0xAA && p[2] <= 0xAE))) {
-        return 3;
-    }
-    if (p[0] == 0xE2 && p[1] == 0x81 && (p[2] >= 0xA6 && p[2] <= 0xA9)) {
-        return 3;
-    }
-    return 0;
-}
-
-static void strip_bidi_utf8_inplace(char *s) {
-    char *r = s;
-    char *w = s;
-    while (*r) {
-        size_t skip = bidi_utf8_len((const unsigned char *)r);
-        if (skip > 0) {
-            r += skip;
-            continue;
-        }
-        *w++ = *r++;
-    }
-    *w = '\0';
-}
-
 static void sanitize_leaf(const char *raw, char *out, size_t cap) {
     char decoded[512];
     if (!raw || !raw[0] || !tailhttp_percent_decode(raw, decoded, sizeof(decoded))) {
         snprintf(decoded, sizeof(decoded), "%s", (raw && raw[0]) ? raw : "file");
     }
-    /* Take last component after '/' or '\\' */
     const char *base = decoded;
     for (const char *p = decoded; *p; ++p) {
         if (*p == '/' || *p == '\\') base = p + 1;
     }
-    size_t len = 0;
-    for (const char *p = base; *p && len + 1 < cap; ) {
-        size_t skip = bidi_utf8_len((const unsigned char *)p);
-        if (skip > 0) {
-            p += skip;
-            continue;
-        }
-        unsigned char c = (unsigned char)*p++;
+    size_t base_len = tr_path_strip_bidi_slice(base, strlen(base), out, cap);
+    for (size_t i = 0; i < base_len; ++i) {
+        unsigned char c = (unsigned char)out[i];
         if (c < 0x20 || c == 0x7F || c == '/' || c == '\\') {
-            out[len++] = '_';
-        } else {
-            out[len++] = (char)c;
+            out[i] = '_';
         }
     }
-    out[len] = '\0';
-    /* Trim leading/trailing spaces */
+    size_t len = base_len;
     size_t start = 0;
     while (out[start] == ' ' || out[start] == '\t') start++;
     if (start > 0) memmove(out, out + start, len - start + 1);
@@ -179,18 +145,11 @@ static void sanitize_leaf(const char *raw, char *out, size_t cap) {
 }
 
 static bool sanitize_transfer_id(const char *raw, char *out, size_t cap) {
-    if (!raw || !raw[0]) return false;
-    size_t len = 0;
-    for (const char *p = raw; *p && len + 1 < cap; ++p) {
-        unsigned char c = (unsigned char)*p;
-        if (isalnum(c) || c == '-' || c == '_') {
-            out[len++] = (char)c;
-        } else {
-            return false;
-        }
-    }
-    out[len] = '\0';
-    return len > 0 && len <= 64;
+    if (!raw || !raw[0] || !out || cap == 0) return false;
+    size_t len = strlen(raw);
+    if (!tr_path_is_valid_transfer_id(raw, len, 64u) || len + 1 > cap) return false;
+    memcpy(out, raw, len + 1);
+    return true;
 }
 
 /* Split and validate a relative path into safe subdirectory segments.
@@ -203,11 +162,10 @@ static bool ensure_safe_subdirs(const char *root_dir, const char *raw_rel_path,
     if (out_leaf && out_leaf_cap > 0) out_leaf[0] = '\0';
     if (!raw_rel_path || !raw_rel_path[0]) return true;
 
-    char decoded[1024];
+    char decoded[PATH_MAX < 1024 ? PATH_MAX : 1024];
     if (!tailhttp_percent_decode(raw_rel_path, decoded, sizeof(decoded))) return false;
     if (has_control_chars(decoded) || decoded[0] == '/' || decoded[0] == '\\') return false;
 
-    /* Collect segments */
     char *segs[TR_TRANSFER_MAX_SEGMENTS];
     size_t seg_count = 0;
     char *p = decoded;
@@ -217,8 +175,8 @@ static bool ensure_safe_subdirs(const char *root_dir, const char *raw_rel_path,
         char *start = p;
         while (*p && *p != '/' && *p != '\\') p++;
         if (*p) *p++ = '\0';
-        strip_bidi_utf8_inplace(start);
-        if (strcmp(start, ".") == 0 || strcmp(start, "..") == 0 || start[0] == '\0') {
+        tr_path_strip_bidi_inplace(start);
+        if (!tr_path_is_valid_posix_segment(start, strlen(start))) {
             return false;
         }
         if (seg_count >= TR_TRANSFER_MAX_SEGMENTS) return false;

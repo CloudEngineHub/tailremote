@@ -379,6 +379,7 @@ if(BUILD_TESTING)
   target_include_directories(test_local_auth PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
     "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    "${TR_SHARED_DIR}"
   )
   target_compile_definitions(test_local_auth PRIVATE _GNU_SOURCE)
   target_compile_options(test_local_auth PRIVATE

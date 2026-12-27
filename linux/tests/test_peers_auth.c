@@ -583,7 +583,7 @@ int main(void) {
         snprintf(req, sizeof(req),
                  "GET /api/status HTTP/1.1\r\nHost: 127.0.0.1:%u\r\nHost: 127.0.0.1:%u\r\n%s: %s\r\nConnection: close\r\n\r\n",
                  (unsigned)dp, (unsigned)dp, TR_LOCAL_KEY_HEADER, dh->local_key);
-        assert(send_http(dp, req).status == 401);
+        assert(send_http(dp, req).status == 400);
         const char *fwd_hdrs[] = {"X-Forwarded-For: 192.168.1.50", "Forwarded: for=192.168.1.50", "X-Real-IP: 192.168.1.50"};
         for (size_t i = 0; i < 3; ++i) {
             snprintf(req, sizeof(req),

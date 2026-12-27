@@ -235,12 +235,12 @@ static void on_rtc_disconnected(void *userdata) {
         tailhttp_pacer_session_ended();
     }
     pthread_mutex_unlock(&s->media_mu);
-    if (atomic_load(&s->tearing_down)) return;
     tr_input_t *in = s->input ? s->input : (s->host ? s->host->input : NULL);
     tr_stylus_uinput_close(&s->stylus, in);
     if (in) {
         tr_input_release_all(in);
     }
+    if (atomic_load(&s->tearing_down)) return;
     pthread_mutex_lock(&s->host->mu);
     tr_host_refresh_idle_inhibit_locked(s->host);
     pthread_mutex_unlock(&s->host->mu);
@@ -294,7 +294,7 @@ static void on_rtc_datachannel_open(void *userdata, const char *label) {
 }
 
 void tr_host_media_on_datachannel_message(tr_session_t *s, const uint8_t *data, size_t len) {
-    if (!s || !data || len == 0) return;
+    if (!s || !data || len == 0 || atomic_load(&s->tearing_down)) return;
 
     uint8_t op = data[0];
     tr_input_t *in = s->input ? s->input : (s->host ? s->host->input : NULL);
@@ -446,22 +446,26 @@ void tr_host_teardown_session_resources(tr_session_t *s) {
         tr_audio_destroy(s->audio);
         s->audio = NULL;
     }
-    if (s->input) {
-        tr_input_set_portal_session(s->input, NULL);
-    }
     pthread_mutex_lock(&s->media_mu);
     tr_capture_t *cap = s->cap;
     s->cap = NULL;
     pthread_mutex_unlock(&s->media_mu);
     if (cap) {
         tr_capture_stop(cap);
-        tr_capture_destroy(cap);
     }
     if (s->rtc) {
         tailrtc_destroy(s->rtc);
         s->rtc = NULL;
     }
     tr_stylus_uinput_destroy(&s->stylus, s->input ? s->input : (s->host ? s->host->input : NULL));
+    if (s->input) {
+        tr_input_set_portal_session(s->input, NULL);
+    } else if (s->host && s->host->input) {
+        tr_input_release_all(s->host->input);
+    }
+    if (cap) {
+        tr_capture_destroy(cap);
+    }
     tr_host_focus_destroy(s);
     if (s->input) {
         tr_input_destroy(s->input);
