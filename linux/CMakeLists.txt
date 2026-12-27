@@ -765,6 +765,20 @@ if(BUILD_TESTING)
     target_sources(test_transfer_export PRIVATE tests/contracts/test_clipboard_poll.c)
     target_link_libraries(test_transfer_export PRIVATE PkgConfig::WAYLAND_SERVER)
     target_compile_definitions(test_transfer_export PRIVATE TR_TEST_CLIPBOARD_POLL=1)
+    set(_vptr_srv_hdr "${CMAKE_CURRENT_BINARY_DIR}/wlr-virtual-pointer-unstable-v1-server-protocol.h")
+    add_custom_command(OUTPUT "${_vptr_srv_hdr}"
+      COMMAND ${WAYLAND_SCANNER} server-header "${CMAKE_CURRENT_SOURCE_DIR}/protocols/wlr-virtual-pointer-unstable-v1.xml" "${_vptr_srv_hdr}"
+      DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/protocols/wlr-virtual-pointer-unstable-v1.xml")
+    add_executable(test_wayland_wheel tests/contracts/test_wayland_wheel.c
+      src/tr_input_wayland.c src/tr_input_keyboard.c src/input/tr_input_outputs.c
+      src/input/tr_input_portal.c src/input/tr_input_xkb.c src/input/tr_input_hypr.c
+      src/util/tr_hypr.c src/tr_proc.c src/tr_json.c
+      "${_vptr_srv_hdr}" ${TR_WL_GENERATED_HDRS} ${TR_WL_GENERATED_SRCS})
+    target_include_directories(test_wayland_wheel PRIVATE include src "${CMAKE_CURRENT_BINARY_DIR}")
+    target_compile_definitions(test_wayland_wheel PRIVATE _GNU_SOURCE)
+    target_compile_options(test_wayland_wheel PRIVATE -Wall -Wextra -Werror $<$<C_COMPILER_ID:GNU>:-Wno-format-truncation>)
+    target_link_libraries(test_wayland_wheel PRIVATE PkgConfig::WAYLAND_CLIENT PkgConfig::WAYLAND_SERVER dl pthread m)
+    add_test(NAME test_wayland_wheel COMMAND test_wayland_wheel)
   endif()
   add_test(NAME test_transfer_export COMMAND test_transfer_export)
 

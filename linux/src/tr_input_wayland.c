@@ -521,6 +521,14 @@ void tr_input_mouse_button(tr_input_t *in, uint32_t button_index, bool down) {
     pthread_mutex_unlock(&in->lock);
 }
 
+/* wlroots <=0.18 applies axis_source only to the last selected axis; emit it
+ * immediately after each axis request while keeping both axes in one frame. */
+static void emit_vptr_axis_locked(struct zwlr_virtual_pointer_v1 *vptr,
+                                  uint32_t ts, uint32_t axis, wl_fixed_t val) {
+    zwlr_virtual_pointer_v1_axis(vptr, ts, axis, val);
+    zwlr_virtual_pointer_v1_axis_source(vptr, WL_POINTER_AXIS_SOURCE_CONTINUOUS);
+}
+
 void tr_input_mouse_wheel(tr_input_t *in, double dx, double dy) {
     if (!in) {
         return;
@@ -542,20 +550,15 @@ void tr_input_mouse_wheel(tr_input_t *in, double dx, double dy) {
     if (in->vptr && in->display) {
         static const double k_wayland_wheel_scale = 0.30;
         const uint32_t ts = tr_input_now_ms();
-        zwlr_virtual_pointer_v1_axis_source(in->vptr, WL_POINTER_AXIS_SOURCE_CONTINUOUS);
         if (dy != 0.0) {
             wl_fixed_t fy = wl_fixed_from_double(dy * k_wayland_wheel_scale);
             if (fy == 0) fy = (dy > 0.0) ? 1 : -1;
-            zwlr_virtual_pointer_v1_axis(in->vptr, ts,
-                                         WL_POINTER_AXIS_VERTICAL_SCROLL,
-                                         fy);
+            emit_vptr_axis_locked(in->vptr, ts, WL_POINTER_AXIS_VERTICAL_SCROLL, fy);
         }
         if (dx != 0.0) {
             wl_fixed_t fx = wl_fixed_from_double(dx * k_wayland_wheel_scale);
             if (fx == 0) fx = (dx > 0.0) ? 1 : -1;
-            zwlr_virtual_pointer_v1_axis(in->vptr, ts,
-                                         WL_POINTER_AXIS_HORIZONTAL_SCROLL,
-                                         fx);
+            emit_vptr_axis_locked(in->vptr, ts, WL_POINTER_AXIS_HORIZONTAL_SCROLL, fx);
         }
         zwlr_virtual_pointer_v1_frame(in->vptr);
         wl_display_flush(in->display);
@@ -607,10 +610,8 @@ void tr_input_magnify(tr_input_t *in, tr_magnify_phase_t phase,
             if (amount >  4.0) amount =  4.0;
             const double dy = -amount * 100.0;
             const uint32_t ts = tr_input_now_ms();
-            zwlr_virtual_pointer_v1_axis_source(in->vptr, WL_POINTER_AXIS_SOURCE_CONTINUOUS);
-            zwlr_virtual_pointer_v1_axis(in->vptr, ts,
-                                         WL_POINTER_AXIS_VERTICAL_SCROLL,
-                                         wl_fixed_from_double(dy));
+            emit_vptr_axis_locked(in->vptr, ts, WL_POINTER_AXIS_VERTICAL_SCROLL,
+                                  wl_fixed_from_double(dy));
             zwlr_virtual_pointer_v1_frame(in->vptr);
             need_flush = true;
         }
