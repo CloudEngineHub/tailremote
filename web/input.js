@@ -307,6 +307,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
   }
   function toggleModifier(code) {
     if (!modifierBits[code]) return;
+    resetSoftKeyboardBuffer();
     if (latched.has(code)) {
       latched.delete(code);
       if (!held.has(code)) key('up', code, 0);
@@ -328,8 +329,9 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
       y = (clientY - frame.top) / Math.max(1, frame.height - 1);
     return { x: clamp(x), y: clamp(y) };
   }
-  function pointer(action, button, flags = 0, detail = 0, direct = false) {
+  function pointer(action, button, flags = 0, detail = 0, direct = false, resetBuffer = !direct) {
     if (action === 'down') {
+      if (resetBuffer) resetSoftKeyboardBuffer();
       const now = performance.now();
       const frame = zoom.frame;
       const adjacent =
@@ -599,6 +601,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     flushPendingTap,
     cancelGesture,
     cancelSoftKeyboard,
+    resetSoftKeyboardBuffer,
     isTouchGestureActive,
     openSoftKeyboard,
     closeSoftKeyboard,
@@ -702,8 +705,12 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
       const anchorY = lastClick.button >= 0 ? lastClick.y : state.pos.y;
       return frame.top + anchorY * frame.height;
     },
-    keyTap,
+    keyTap(code, shift = false) {
+      resetSoftKeyboardBuffer();
+      keyTap(code, shift);
+    },
     keyCombo(modCode, keyCode) {
+      resetSoftKeyboardBuffer();
       const bit = modifierBits[modCode] || 0;
       const consumed = consumeLatched();
       const combo = () => {

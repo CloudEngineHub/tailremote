@@ -278,9 +278,9 @@ export function installTouchInput({
     if (!tap || !tap.target) return;
     state.pos = tap.target;
     pulseCursorClick();
-    pointer('move', 0, tap.mods, 0, direct);
-    pointer('down', 0, tap.mods, 0, direct);
-    pointer('up', 0, tap.mods, 0, direct);
+    pointer('move', 0, tap.mods, 0, direct, false);
+    pointer('down', 0, tap.mods, 0, direct, false);
+    pointer('up', 0, tap.mods, 0, direct, false);
   }
 
   function flushPendingTap() {
@@ -686,6 +686,7 @@ export function installTouchInput({
               pointer('up', 0, mods);
             }
           } else {
+            softKb.resetSoftKeyboardBuffer();
             pendingTap = {
               target: gesture.target,
               mods: modifiers(),

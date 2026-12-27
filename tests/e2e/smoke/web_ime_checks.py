@@ -161,6 +161,79 @@ def run_ime_checks(cdp, session_id, status_state, wait_until):
                   await settle();
                   field.dispatchEvent(new InputEvent('input', {{inputType: 'insertFromComposition', bubbles: true}}));
                   check('blur cancels committed text', []);
+                  field.focus();
+                  field.value = '\\u200b1';
+                  field.setSelectionRange(2, 2);
+                  field.dispatchEvent(new InputEvent('input', {{inputType: 'insertText', data: '1', bubbles: true}}));
+                  if (field.value !== '\\u200b1') failures.push({{name: 'digit buffer preserved', actual: field.value}});
+                  field.dispatchEvent(new CompositionEvent('compositionstart', {{bubbles: true}}));
+                  field.value = '\\u200b12';
+                  field.dispatchEvent(new InputEvent('input', {{inputType: 'insertCompositionText', data: '12', isComposing: true, bubbles: true}}));
+                  field.value = '\\u200b123';
+                  field.dispatchEvent(new InputEvent('input', {{inputType: 'insertCompositionText', data: '123', isComposing: true, bubbles: true}}));
+                  field.dispatchEvent(new CompositionEvent('compositionend', {{data: '123', bubbles: true}}));
+                  await settle();
+                  field.value = '\\u200b1234';
+                  field.setSelectionRange(5, 5);
+                  field.dispatchEvent(new InputEvent('input', {{inputType: 'insertText', data: '4', bubbles: true}}));
+                  check('predictive digit composition 1234', [{{op: 7, text: '1'}}, {{op: 7, text: '23'}}, {{op: 7, text: '4'}}]);
+                  field.blur();
+                  field.focus();
+                  for (const ch of ['1', '1', '2', '3']) {{
+                    field.value += ch;
+                    field.setSelectionRange(field.value.length, field.value.length);
+                    field.dispatchEvent(new InputEvent('input', {{inputType: 'insertText', data: ch, bubbles: true}}));
+                  }}
+                  check('repeated digit PIN 1123', [{{op: 7, text: '1'}}, {{op: 7, text: '1'}}, {{op: 7, text: '2'}}, {{op: 7, text: '3'}}]);
+                  field.value = '\\u200b112';
+                  field.setSelectionRange(4, 4);
+                  field.dispatchEvent(new InputEvent('input', {{inputType: 'deleteContentBackward', bubbles: true}}));
+                  field.value = '\\u200b11';
+                  field.setSelectionRange(3, 3);
+                  field.dispatchEvent(new InputEvent('input', {{inputType: 'deleteContentBackward', bubbles: true}}));
+                  field.value = '\\u200b';
+                  field.setSelectionRange(1, 1);
+                  field.dispatchEvent(new InputEvent('input', {{inputType: 'deleteContentBackward', bubbles: true}}));
+                  field.dispatchEvent(new InputEvent('beforeinput', {{inputType: 'deleteContentBackward', bubbles: true, cancelable: true}}));
+                  check('backspace across buffer and empty spacer', [
+                    ...pair('Backspace'), ...pair('Backspace'), ...pair('Backspace'), ...pair('Backspace'), ...pair('Backspace'),
+                  ]);
+                  field.value = '\\u200bteh';
+                  field.setSelectionRange(4, 4);
+                  field.dispatchEvent(new InputEvent('input', {{inputType: 'insertText', data: 'teh', bubbles: true}}));
+                  field.value = '\\u200bthe ';
+                  field.setSelectionRange(5, 5);
+                  field.dispatchEvent(new InputEvent('input', {{inputType: 'insertText', data: ' ', bubbles: true}}));
+                  check('post-commit autocorrect diff', [
+                    {{op: 7, text: 'teh'}}, ...pair('Backspace'), ...pair('Backspace'), {{op: 7, text: 'he '}},
+                  ]);
+                  field.blur();
+                  field.focus();
+                  field.value = '\\u200bhello\\n';
+                  field.dispatchEvent(new InputEvent('input', {{inputType: 'insertLineBreak', bubbles: true}}));
+                  check('non-cancelable line break flushes text then Enter', [{{op: 7, text: 'hello'}}, ...pair('Enter')]);
+                  if (field.value !== '\\u200b') failures.push({{name: 'line break resets buffer', actual: field.value}});
+                  field.value = '\\u200ba\\u{{1f469}}\\u200d\\u{{1f4bb}}';
+                  field.setSelectionRange(field.value.length, field.value.length);
+                  field.dispatchEvent(new InputEvent('input', {{inputType: 'insertText', data: 'a\\u{{1f469}}\\u200d\\u{{1f4bb}}', bubbles: true}}));
+                  field.value = '\\u200ba';
+                  field.setSelectionRange(2, 2);
+                  field.dispatchEvent(new InputEvent('input', {{inputType: 'deleteContentBackward', bubbles: true}}));
+                  check('grapheme cluster deletion sends single Backspace', [
+                    {{op: 7, text: 'a\\u{{1f469}}\\u200d\\u{{1f4bb}}'}}, ...pair('Backspace'),
+                  ]);
+                  field.blur();
+                  field.focus();
+                  field.value = '\\u200bhello\\nworld';
+                  field.setSelectionRange(field.value.length, field.value.length);
+                  field.dispatchEvent(new InputEvent('input', {{inputType: 'insertFromPaste', data: 'hello\\nworld', bubbles: true}}));
+                  check('multiline insertion keeps embedded newline as text', [{{op: 7, text: 'hello\\nworld'}}]);
+                  field.blur();
+                  field.focus();
+                  field.value = '\\u200babc\\u200bdef';
+                  field.setSelectionRange(field.value.length, field.value.length);
+                  field.dispatchEvent(new InputEvent('input', {{inputType: 'insertText', data: 'abc\\u200bdef', bubbles: true}}));
+                  check('embedded ZWSP preserved while leading sentinel stripped', [{{op: 7, text: 'abc\\u200bdef'}}]);
                   stage.focus();
                   return failures;
                 }})()""",
@@ -168,6 +241,248 @@ def run_ime_checks(cdp, session_id, status_state, wait_until):
             )
             if result:
                 raise RuntimeError(f"IME input checks failed for {platform}: {result!r}")
+        origin = cdp.evaluate("location.origin", session_id)
+        android_tid = cdp.call("Target.createTarget", {"url": "about:blank"})["targetId"]
+        android_sid = cdp.call("Target.attachToTarget", {"targetId": android_tid, "flatten": True})["sessionId"]
+        try:
+            cdp.call("Page.enable", session_id=android_sid)
+            cdp.call("Runtime.enable", session_id=android_sid)
+            cdp.call("Emulation.setTouchEmulationEnabled", {"enabled": True, "maxTouchPoints": 5}, session_id=android_sid)
+            cdp.call(
+                "Emulation.setDeviceMetricsOverride",
+                {"width": 412, "height": 915, "deviceScaleFactor": 2, "mobile": True},
+                session_id=android_sid,
+            )
+            cdp.call(
+                "Emulation.setUserAgentOverride",
+                {
+                    "userAgent": "Mozilla/5.0 (Linux; Android 15; SM-S928B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Mobile Safari/537.36",
+                    "platform": "Linux armv8l",
+                },
+                session_id=android_sid,
+            )
+            cdp.call(
+                "Page.addScriptToEvaluateOnNewDocument",
+                {
+                    "source": """(() => {
+                      const orig = RTCPeerConnection.prototype.createDataChannel;
+                      RTCPeerConnection.prototype.setRemoteDescription = () => new Promise(() => {});
+                      window.__androidFrames = [];
+                      const dec = new TextDecoder();
+                      RTCPeerConnection.prototype.createDataChannel = function(label, options) {
+                        if (label !== 'input') return orig.call(this, label, options);
+                        window.__androidInputOpen = true;
+                        return {
+                          readyState: 'open', bufferedAmount: 0,
+                          addEventListener() {}, removeEventListener() {}, close() {},
+                          send(data) {
+                            const bytes = new Uint8Array(data.buffer || data, data.byteOffset || 0, data.byteLength);
+                            if (bytes[0] === 2 || bytes[0] === 3) {
+                              window.__androidFrames.push({op: bytes[0]});
+                            } else if (bytes[0] === 5 || bytes[0] === 6) {
+                              window.__androidFrames.push({op: bytes[0], mods: bytes[1], code: dec.decode(bytes.subarray(4, 4 + bytes[3]))});
+                            } else if (bytes[0] === 7) {
+                              window.__androidFrames.push({op: 7, text: dec.decode(bytes.subarray(3))});
+                            }
+                          },
+                        };
+                      };
+                    })()""",
+                },
+                session_id=android_sid,
+            )
+            status_state["platform"] = "windows"
+            status_state["displays"][0]["id"] = "ime-android"
+            cdp.call("Page.navigate", {"url": f"{origin}/display/ime-android"}, session_id=android_sid)
+            wait_until(
+                lambda: cdp.evaluate("Boolean(window.__androidInputOpen && document.getElementById('dockKeyboard') && !document.getElementById('dockKeyboard').hidden)", android_sid),
+                "Timed out opening Android soft keyboard channel",
+            )
+            android_res = cdp.evaluate(
+                """(async () => {
+                  const failures = [];
+                  const field = document.getElementById('softKeyboard');
+                  document.getElementById('dockKeyboard').click();
+                  window.__androidFrames.length = 0;
+                  const settle = () => new Promise(resolve => setTimeout(resolve, 10));
+                  const check = (name, expected) => {
+                    if (JSON.stringify(window.__androidFrames) !== JSON.stringify(expected)) {
+                      failures.push({name, expected, actual: window.__androidFrames.slice()});
+                    }
+                    window.__androidFrames.length = 0;
+                  };
+                  field.dispatchEvent(new KeyboardEvent('keydown', {key: 'Unidentified', code: '', keyCode: 229, bubbles: true, cancelable: true}));
+                  field.value = '\\u200b1';
+                  field.setSelectionRange(2, 2);
+                  field.dispatchEvent(new InputEvent('input', {inputType: 'insertText', data: '1', bubbles: true}));
+                  field.dispatchEvent(new CompositionEvent('compositionstart', {bubbles: true}));
+                  field.value = '\\u200b12';
+                  field.dispatchEvent(new InputEvent('input', {inputType: 'insertCompositionText', data: '12', isComposing: true, bubbles: true}));
+                  field.value = '\\u200b123';
+                  field.dispatchEvent(new InputEvent('input', {inputType: 'insertCompositionText', data: '123', isComposing: true, bubbles: true}));
+                  field.dispatchEvent(new CompositionEvent('compositionend', {data: '123', bubbles: true}));
+                  await settle();
+                  field.value = '\\u200b1234';
+                  field.setSelectionRange(5, 5);
+                  field.dispatchEvent(new InputEvent('input', {inputType: 'insertText', data: '4', bubbles: true}));
+                  check('android predictive PIN 1234', [{op: 7, text: '1'}, {op: 7, text: '23'}, {op: 7, text: '4'}]);
+                  field.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', code: '', keyCode: 13, bubbles: true, cancelable: true}));
+                  field.dispatchEvent(new KeyboardEvent('keyup', {key: 'Enter', code: '', keyCode: 13, bubbles: true, cancelable: true}));
+                  check('android Enter after digits', [{op: 5, mods: 0, code: 'Enter'}, {op: 6, mods: 0, code: 'Enter'}]);
+                  if (field.value !== '\\u200b') failures.push({name: 'android Enter resets buffer', actual: field.value});
+                  field.dispatchEvent(new CompositionEvent('compositionstart', {bubbles: true}));
+                  field.value = '\\u200bhello';
+                  field.dispatchEvent(new InputEvent('input', {inputType: 'insertCompositionText', data: 'hello', isComposing: true, bubbles: true}));
+                  field.dispatchEvent(new CompositionEvent('compositionend', {data: 'hello', bubbles: true}));
+                  field.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', code: '', keyCode: 13, bubbles: true, cancelable: true}));
+                  field.dispatchEvent(new KeyboardEvent('keyup', {key: 'Enter', code: '', keyCode: 13, bubbles: true, cancelable: true}));
+                  check('android compositionend then immediate keydown Enter', [
+                    {op: 7, text: 'hello'}, {op: 5, mods: 0, code: 'Enter'}, {op: 6, mods: 0, code: 'Enter'},
+                  ]);
+                  await settle();
+                  check('android no duplicate text after immediate Enter', []);
+                  return failures;
+                })()""",
+                android_sid,
+            )
+            if android_res:
+                raise RuntimeError(f"Android soft keyboard checks failed: {android_res!r}")
+            cdp.evaluate(
+                """(async () => {
+                  const canvas = document.createElement('canvas');
+                  canvas.width = 1280;
+                  canvas.height = 720;
+                  canvas.getContext('2d').fillRect(0, 0, 1280, 720);
+                  const stream = canvas.captureStream(1);
+                  window.__androidStream = stream;
+                  const video = document.getElementById('screen');
+                  video.srcObject = stream;
+                  await video.play().catch(() => {});
+                  document.getElementById('connection').style.display = 'none';
+                  const mouseBtn = document.getElementById('mouseButton');
+                  if (mouseBtn?.getAttribute('aria-pressed') === 'true') mouseBtn.click();
+                  document.getElementById('dockKeyboard').click();
+                })()""",
+                android_sid,
+            )
+            wait_until(
+                lambda: cdp.evaluate("document.getElementById('screen').videoWidth > 0 && !document.getElementById('keyBar').hidden", android_sid),
+                "Timed out initializing Android direct touch and keyBar",
+            )
+            tap_pt = cdp.evaluate(
+                "(() => { const r = document.getElementById('screen').getBoundingClientRect(); return {x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2)}; })()",
+                android_sid,
+            )
+            cdp.call("Input.insertText", {"text": "old"}, session_id=android_sid)
+            cdp.evaluate("window.__androidFrames.length = 0", android_sid)
+            cdp.call("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": tap_pt["x"], "y": tap_pt["y"], "id": 1}]}, session_id=android_sid)
+            cdp.call("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []}, session_id=android_sid)
+            cdp.call("Input.insertText", {"text": "1"}, session_id=android_sid)
+            cdp.call("Input.insertText", {"text": "2"}, session_id=android_sid)
+            tap_pin_frames = cdp.evaluate("window.__androidFrames.slice()", android_sid)
+            expected_tap_pin = [{"op": 2}, {"op": 3}, {"op": 7, "text": "1"}, {"op": 7, "text": "2"}]
+            if tap_pin_frames != expected_tap_pin:
+                raise RuntimeError(f"Direct tap pending window corrupted PIN typing: expected={expected_tap_pin!r} actual={tap_pin_frames!r}")
+            cdp.evaluate("window.__androidFrames.length = 0", android_sid)
+            cdp.call("Input.insertText", {"text": "teh"}, session_id=android_sid)
+            cdp.call("Input.imeSetComposition", {"text": "the", "selectionStart": 3, "selectionEnd": 3}, session_id=android_sid)
+            cdp.evaluate("window.__androidFrames.length = 0; [...document.querySelectorAll('#keyBar button')].find(b => b.textContent === '◀').click()", android_sid)
+            cdp.call("Input.imeSetComposition", {"text": "", "selectionStart": 0, "selectionEnd": 0}, session_id=android_sid)
+            cdp.call("Input.insertText", {"text": "x"}, session_id=android_sid)
+            left_frames = cdp.evaluate("window.__androidFrames.slice()", android_sid)
+            expected_left = [
+                {"op": 5, "mods": 0, "code": "ArrowLeft"},
+                {"op": 6, "mods": 0, "code": "ArrowLeft"},
+                {"op": 7, "text": "x"},
+            ]
+            if left_frames != expected_left:
+                raise RuntimeError(f"Active composition + ArrowLeft leaked stale diff: expected={expected_left!r} actual={left_frames!r}")
+            cdp.call("Input.insertText", {"text": "teh"}, session_id=android_sid)
+            cdp.call("Input.imeSetComposition", {"text": "the", "selectionStart": 3, "selectionEnd": 3}, session_id=android_sid)
+            cdp.evaluate("window.__androidFrames.length = 0; [...document.querySelectorAll('#keyBar button')].find(b => b.textContent === 'Ctrl').click()", android_sid)
+            cdp.call("Input.imeSetComposition", {"text": "", "selectionStart": 0, "selectionEnd": 0}, session_id=android_sid)
+            cdp.call("Input.insertText", {"text": "a"}, session_id=android_sid)
+            ctrl_frames = cdp.evaluate("window.__androidFrames.slice()", android_sid)
+            expected_ctrl = [
+                {"op": 5, "mods": 2, "code": "ControlLeft"},
+                {"op": 5, "mods": 2, "code": "KeyA"},
+                {"op": 6, "mods": 2, "code": "KeyA"},
+                {"op": 6, "mods": 0, "code": "ControlLeft"},
+            ]
+            if ctrl_frames != expected_ctrl:
+                raise RuntimeError(f"Active composition + Ctrl leaked Ctrl+Backspace or stale text: expected={expected_ctrl!r} actual={ctrl_frames!r}")
+            cdp.call("Input.insertText", {"text": "teh"}, session_id=android_sid)
+            cdp.call("Input.imeSetComposition", {"text": "the", "selectionStart": 3, "selectionEnd": 3}, session_id=android_sid)
+            cdp.evaluate("window.__androidFrames.length = 0", android_sid)
+            cdp.call("Input.dispatchKeyEvent", {"type": "rawKeyDown", "key": "Control", "code": "ControlLeft", "windowsVirtualKeyCode": 17, "modifiers": 2}, session_id=android_sid)
+            cdp.evaluate(
+                """(async () => {
+                  const field = document.getElementById('softKeyboard');
+                  field.value = '\\u200bthe';
+                  field.dispatchEvent(new CompositionEvent('compositionend', {data: 'the', bubbles: true}));
+                  field.dispatchEvent(new InputEvent('input', {inputType: 'insertFromComposition', data: 'the', bubbles: true}));
+                  await new Promise(resolve => setTimeout(resolve, 10));
+                })()""",
+                android_sid,
+            )
+            cdp.call("Input.dispatchKeyEvent", {"type": "keyUp", "key": "Control", "code": "ControlLeft", "windowsVirtualKeyCode": 17, "modifiers": 0}, session_id=android_sid)
+            hw_ctrl_frames = cdp.evaluate("window.__androidFrames.slice()", android_sid)
+            expected_hw_ctrl = [
+                {"op": 5, "mods": 2, "code": "ControlLeft"},
+                {"op": 6, "mods": 0, "code": "ControlLeft"},
+            ]
+            if hw_ctrl_frames != expected_hw_ctrl:
+                raise RuntimeError(f"Hardware Ctrl hold during active composition leaked stale diff: expected={expected_hw_ctrl!r} actual={hw_ctrl_frames!r}")
+            cdp.call("Input.dispatchKeyEvent", {"type": "rawKeyDown", "key": "Control", "code": "ControlLeft", "windowsVirtualKeyCode": 17, "modifiers": 2}, session_id=android_sid)
+            cdp.call("Input.insertText", {"text": "teh"}, session_id=android_sid)
+            cdp.call("Input.imeSetComposition", {"text": "the", "selectionStart": 3, "selectionEnd": 3}, session_id=android_sid)
+            cdp.evaluate("window.__androidFrames.length = 0", android_sid)
+            cdp.call("Input.dispatchKeyEvent", {"type": "rawKeyDown", "key": "a", "code": "KeyA", "windowsVirtualKeyCode": 65, "modifiers": 2}, session_id=android_sid)
+            cdp.call("Input.dispatchKeyEvent", {"type": "keyUp", "key": "a", "code": "KeyA", "windowsVirtualKeyCode": 65, "modifiers": 2}, session_id=android_sid)
+            cdp.call("Input.dispatchKeyEvent", {"type": "keyUp", "key": "Control", "code": "ControlLeft", "windowsVirtualKeyCode": 17, "modifiers": 0}, session_id=android_sid)
+            cdp.evaluate(
+                """(async () => {
+                  const field = document.getElementById('softKeyboard');
+                  field.value = '\\u200bthe';
+                  field.dispatchEvent(new CompositionEvent('compositionend', {data: 'the', bubbles: true}));
+                  field.dispatchEvent(new InputEvent('input', {inputType: 'insertFromComposition', data: 'the', bubbles: true}));
+                  await new Promise(resolve => setTimeout(resolve, 10));
+                })()""",
+                android_sid,
+            )
+            hw_ctrla_frames = cdp.evaluate("window.__androidFrames.slice()", android_sid)
+            expected_hw_ctrla = [
+                {"op": 5, "mods": 2, "code": "KeyA"},
+                {"op": 6, "mods": 2, "code": "KeyA"},
+                {"op": 6, "mods": 0, "code": "ControlLeft"},
+            ]
+            if hw_ctrla_frames != expected_hw_ctrla:
+                raise RuntimeError(f"Hardware Ctrl+A during active composition leaked stale diff: expected={expected_hw_ctrla!r} actual={hw_ctrla_frames!r}")
+            cdp.call("Input.dispatchKeyEvent", {"type": "rawKeyDown", "key": "Control", "code": "ControlLeft", "windowsVirtualKeyCode": 17, "modifiers": 2}, session_id=android_sid)
+            cdp.call("Input.insertText", {"text": "teh"}, session_id=android_sid)
+            cdp.call("Input.imeSetComposition", {"text": "the", "selectionStart": 3, "selectionEnd": 3}, session_id=android_sid)
+            ctrlv_res = cdp.evaluate(
+                """(async () => {
+                  const field = document.getElementById('softKeyboard');
+                  window.__androidFrames.length = 0;
+                  const down = new KeyboardEvent('keydown', {key: 'v', code: 'KeyV', keyCode: 86, ctrlKey: true, bubbles: true, cancelable: true});
+                  field.dispatchEvent(down);
+                  window.dispatchEvent(new Event('paste', {bubbles: true, cancelable: true}));
+                  field.value = '\\u200bthe';
+                  field.dispatchEvent(new CompositionEvent('compositionend', {data: 'the', bubbles: true}));
+                  field.dispatchEvent(new InputEvent('input', {inputType: 'insertFromComposition', data: 'the', bubbles: true}));
+                  field.dispatchEvent(new KeyboardEvent('keyup', {key: 'v', code: 'KeyV', keyCode: 86, ctrlKey: true, bubbles: true, cancelable: true}));
+                  await new Promise(resolve => setTimeout(resolve, 25));
+                  return {defaultPrevented: down.defaultPrevented, frames: window.__androidFrames.slice()};
+                })()""",
+                android_sid,
+            )
+            cdp.call("Input.dispatchKeyEvent", {"type": "keyUp", "key": "Control", "code": "ControlLeft", "windowsVirtualKeyCode": 17, "modifiers": 0}, session_id=android_sid)
+            if ctrlv_res["defaultPrevented"] or any(f.get("op") == 7 or f.get("code") == "Backspace" for f in ctrlv_res["frames"]):
+                raise RuntimeError(f"Unprevented native Ctrl+V during active composition leaked stale diff: {ctrlv_res!r}")
+            cdp.evaluate("window.__androidStream?.getTracks().forEach(t => t.stop())", android_sid)
+        finally:
+            cdp.call("Target.closeTarget", {"targetId": android_tid})
     finally:
         cdp.evaluate(
             "RTCPeerConnection.prototype.createDataChannel = window.__imeOriginalCreateDC; delete window.__imeOriginalCreateDC",
