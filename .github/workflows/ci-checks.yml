@@ -16,6 +16,7 @@ on:
       - 'tests/media/**'
       - 'tests/macos/**'
       - 'tailrtc/**'
+      - 'tailvision/**'
       - 'linux/**'
       - 'macos/**'
       - 'shared/**'
@@ -113,7 +114,7 @@ jobs:
               linux/*|tests/linux/*|tests/media/*)
                 linux=true
                 ;;
-              macos/*|tests/macos/*|.github/workflows/release.yml)
+              tailvision/*|macos/*|tests/macos/*|.github/workflows/release.yml)
                 macos=true
                 ;;
             esac
@@ -151,6 +152,22 @@ jobs:
         env:
           WEB_E2E_CHROME: /usr/bin/google-chrome
         run: node --test tests/e2e/datachannel-recovery.test.mjs
+
+  tailvision-contract:
+    name: TailVision Contract (ASan/UBSan)
+    needs: changes
+    if: needs.changes.outputs.macos == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Run TailVision contract
+        run: |
+          cmake -S tailvision -B build/tailvision -DCMAKE_BUILD_TYPE=Debug \
+            -DTAILVISION_BUILD_TESTS=ON -DTAILVISION_ENABLE_SANITIZERS=ON
+          cmake --build build/tailvision --target tailvision_contract
+          ctest --test-dir build/tailvision --output-on-failure --no-tests=error
 
   tailrtc-tests:
     name: TailRTC C Unit Tests (ASan/UBSan)
