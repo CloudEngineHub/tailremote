@@ -404,13 +404,142 @@ def run_ime_checks(cdp, session_id, status_state, wait_until):
             cdp.call("Input.insertText", {"text": "a"}, session_id=android_sid)
             ctrl_frames = cdp.evaluate("window.__androidFrames.slice()", android_sid)
             expected_ctrl = [
+                {"op": 7, "text": "the"},
                 {"op": 5, "mods": 2, "code": "ControlLeft"},
                 {"op": 5, "mods": 2, "code": "KeyA"},
                 {"op": 6, "mods": 2, "code": "KeyA"},
                 {"op": 6, "mods": 0, "code": "ControlLeft"},
             ]
             if ctrl_frames != expected_ctrl:
-                raise RuntimeError(f"Active composition + Ctrl leaked Ctrl+Backspace or stale text: expected={expected_ctrl!r} actual={ctrl_frames!r}")
+                raise RuntimeError(f"Active composition + Ctrl failed to flush pending text cleanly before Ctrl+A: expected={expected_ctrl!r} actual={ctrl_frames!r}")
+            # Composing single-char shortcuts with latched Meta, Ctrl+Alt, and digits (#400)
+            cdp.evaluate(
+                "window.__androidFrames.length = 0; [...document.querySelectorAll('#keyBar button')].find(b => ['Win', 'Super', '⌘'].includes(b.textContent)).click()",
+                android_sid,
+            )
+            cdp.call("Input.imeSetComposition", {"text": "c", "selectionStart": 1, "selectionEnd": 1}, session_id=android_sid)
+            cdp.evaluate(
+                """(async () => {
+                  const field = document.getElementById('softKeyboard');
+                  field.value = '\\u200bcat';
+                  field.dispatchEvent(new InputEvent('input', {inputType: 'insertCompositionText', data: 'cat', isComposing: true, bubbles: true}));
+                  field.dispatchEvent(new CompositionEvent('compositionend', {data: 'cat', bubbles: true}));
+                  field.dispatchEvent(new InputEvent('input', {inputType: 'insertFromComposition', data: 'cat', bubbles: true}));
+                  await new Promise(resolve => setTimeout(resolve, 10));
+                })()""",
+                android_sid,
+            )
+            meta_comp_frames = cdp.evaluate("window.__androidFrames.slice()", android_sid)
+            meta_pressed = cdp.evaluate(
+                "[...document.querySelectorAll('#keyBar button')].find(b => ['Win', 'Super', '⌘'].includes(b.textContent))?.getAttribute('aria-pressed')",
+                android_sid,
+            )
+            expected_meta_comp = [
+                {"op": 5, "mods": 8, "code": "MetaLeft"},
+                {"op": 5, "mods": 8, "code": "KeyC"},
+                {"op": 6, "mods": 8, "code": "KeyC"},
+                {"op": 6, "mods": 0, "code": "MetaLeft"},
+            ]
+            if meta_comp_frames != expected_meta_comp or meta_pressed != "false":
+                raise RuntimeError(f"Meta + composing c failed: pressed={meta_pressed!r} expected={expected_meta_comp!r} actual={meta_comp_frames!r}")
+            cdp.evaluate(
+                "window.__androidFrames.length = 0; [...document.querySelectorAll('#keyBar button')].find(b => b.textContent === 'Ctrl').click(); [...document.querySelectorAll('#keyBar button')].find(b => b.textContent === 'Alt').click()",
+                android_sid,
+            )
+            cdp.call("Input.imeSetComposition", {"text": "t", "selectionStart": 1, "selectionEnd": 1}, session_id=android_sid)
+            cdp.evaluate(
+                """(async () => {
+                  const field = document.getElementById('softKeyboard');
+                  field.value = '\\u200bt';
+                  field.dispatchEvent(new CompositionEvent('compositionend', {data: 't', bubbles: true}));
+                  field.dispatchEvent(new InputEvent('input', {inputType: 'insertFromComposition', data: 't', bubbles: true}));
+                  await new Promise(resolve => setTimeout(resolve, 10));
+                })()""",
+                android_sid,
+            )
+            ctrl_alt_frames = cdp.evaluate("window.__androidFrames.slice()", android_sid)
+            expected_ctrl_alt = [
+                {"op": 5, "mods": 2, "code": "ControlLeft"},
+                {"op": 5, "mods": 6, "code": "AltLeft"},
+                {"op": 5, "mods": 6, "code": "KeyT"},
+                {"op": 6, "mods": 6, "code": "KeyT"},
+                {"op": 6, "mods": 4, "code": "ControlLeft"},
+                {"op": 6, "mods": 0, "code": "AltLeft"},
+            ]
+            if ctrl_alt_frames != expected_ctrl_alt:
+                raise RuntimeError(f"Ctrl+Alt + composing t failed: expected={expected_ctrl_alt!r} actual={ctrl_alt_frames!r}")
+            cdp.evaluate(
+                "window.__androidFrames.length = 0; [...document.querySelectorAll('#keyBar button')].find(b => b.textContent === 'Ctrl').click()",
+                android_sid,
+            )
+            cdp.call("Input.imeSetComposition", {"text": "1", "selectionStart": 1, "selectionEnd": 1}, session_id=android_sid)
+            cdp.evaluate(
+                """(async () => {
+                  const field = document.getElementById('softKeyboard');
+                  field.value = '\\u200b1';
+                  field.dispatchEvent(new CompositionEvent('compositionend', {data: '1', bubbles: true}));
+                  field.dispatchEvent(new InputEvent('input', {inputType: 'insertFromComposition', data: '1', bubbles: true}));
+                  await new Promise(resolve => setTimeout(resolve, 10));
+                })()""",
+                android_sid,
+            )
+            ctrl_digit_frames = cdp.evaluate("window.__androidFrames.slice()", android_sid)
+            expected_ctrl_digit = [
+                {"op": 5, "mods": 2, "code": "ControlLeft"},
+                {"op": 5, "mods": 2, "code": "Digit1"},
+                {"op": 6, "mods": 2, "code": "Digit1"},
+                {"op": 6, "mods": 0, "code": "ControlLeft"},
+            ]
+            if ctrl_digit_frames != expected_ctrl_digit:
+                raise RuntimeError(f"Ctrl + composing digit 1 failed: expected={expected_ctrl_digit!r} actual={ctrl_digit_frames!r}")
+            cdp.evaluate("window.__androidFrames.length = 0", android_sid)
+            cdp.call("Input.imeSetComposition", {"text": "pre", "selectionStart": 3, "selectionEnd": 3}, session_id=android_sid)
+            cdp.evaluate(
+                "[...document.querySelectorAll('#keyBar button')].find(b => ['Win', 'Super', '⌘'].includes(b.textContent)).click()",
+                android_sid,
+            )
+            cdp.call("Input.imeSetComposition", {"text": "", "selectionStart": 0, "selectionEnd": 0}, session_id=android_sid)
+            cdp.call("Input.imeSetComposition", {"text": "c", "selectionStart": 1, "selectionEnd": 1}, session_id=android_sid)
+            cdp.evaluate(
+                """(async () => {
+                  const field = document.getElementById('softKeyboard');
+                  field.value = '\\u200bc';
+                  field.dispatchEvent(new CompositionEvent('compositionend', {data: 'c', bubbles: true}));
+                  field.dispatchEvent(new InputEvent('input', {inputType: 'insertFromComposition', data: 'c', bubbles: true}));
+                  await new Promise(resolve => setTimeout(resolve, 10));
+                })()""",
+                android_sid,
+            )
+            pre_meta_frames = cdp.evaluate("window.__androidFrames.slice()", android_sid)
+            expected_pre_meta = [
+                {"op": 7, "text": "pre"},
+                {"op": 5, "mods": 8, "code": "MetaLeft"},
+                {"op": 5, "mods": 8, "code": "KeyC"},
+                {"op": 6, "mods": 8, "code": "KeyC"},
+                {"op": 6, "mods": 0, "code": "MetaLeft"},
+            ]
+            if pre_meta_frames != expected_pre_meta:
+                raise RuntimeError(f"Composing prefix + Meta + composing c failed: expected={expected_pre_meta!r} actual={pre_meta_frames!r}")
+            cdp.evaluate(
+                "window.__androidFrames.length = 0; [...document.querySelectorAll('#keyBar button')].find(b => b.textContent === 'Shift').click()",
+                android_sid,
+            )
+            cdp.call("Input.imeSetComposition", {"text": "Cat", "selectionStart": 3, "selectionEnd": 3}, session_id=android_sid)
+            cdp.call("Input.insertText", {"text": "Cat"}, session_id=android_sid)
+            cdp.call("Input.imeSetComposition", {"text": "hello", "selectionStart": 5, "selectionEnd": 5}, session_id=android_sid)
+            cdp.call("Input.insertText", {"text": "hello"}, session_id=android_sid)
+            cdp.call("Input.imeSetComposition", {"text": "한국어", "selectionStart": 3, "selectionEnd": 3}, session_id=android_sid)
+            cdp.call("Input.insertText", {"text": "한국어"}, session_id=android_sid)
+            plain_comp_frames = cdp.evaluate("window.__androidFrames.slice()", android_sid)
+            expected_plain_comp = [
+                {"op": 5, "mods": 1, "code": "ShiftLeft"},
+                {"op": 7, "text": "Cat"},
+                {"op": 6, "mods": 0, "code": "ShiftLeft"},
+                {"op": 7, "text": "hello"},
+                {"op": 7, "text": "한국어"},
+            ]
+            if plain_comp_frames != expected_plain_comp:
+                raise RuntimeError(f"Shift/Latin/CJK composition regressed: expected={expected_plain_comp!r} actual={plain_comp_frames!r}")
             cdp.call("Input.insertText", {"text": "teh"}, session_id=android_sid)
             cdp.call("Input.imeSetComposition", {"text": "the", "selectionStart": 3, "selectionEnd": 3}, session_id=android_sid)
             cdp.evaluate("window.__androidFrames.length = 0", android_sid)

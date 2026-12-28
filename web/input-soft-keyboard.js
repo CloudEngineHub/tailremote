@@ -489,6 +489,31 @@ export function installSoftKeyboard({
     });
   }
 
+  function emitSoftShortcut(shortcut, mods) {
+    const { code, shift } = shortcut;
+    const clipAction = isClipboardShortcut(code, mods);
+    if (clipAction === 'paste' && onBeforePaste) {
+      const consumed = consumeLatched ? consumeLatched() : [];
+      const emit = emitKey || ((action, kcode, flags) => transmit({ type: 'key', action, code: kcode, modifiers: flags, repeat: false }));
+      paste(
+        () => {
+          emit('down', code, mods);
+          emit('up', code, mods);
+          if (consumed.length) releaseLatchedCodes?.(consumed, emit);
+        },
+        undefined,
+        () => {
+          if (consumed.length) releaseLatchedCodes?.(consumed, emit);
+        },
+      );
+      return;
+    }
+    if (clipAction === 'copy' && onRemoteClipboardAction) {
+      enqueue(() => onRemoteClipboardAction());
+    }
+    keyTap(code, shift);
+  }
+
   function flushText({ reset = false, lineBreak = false } = {}) {
     clearCompositionTimer();
     const current = fieldText();
@@ -497,28 +522,7 @@ export function installSoftKeyboard({
       const mods = latched.size ? modifiers() : 0;
       const shortcut = !deletes && mods ? resolveSoftShortcut(added, mods) : null;
       if (shortcut) {
-        const { code, shift } = shortcut;
-        const clipAction = isClipboardShortcut(code, mods);
-        if (clipAction === 'paste' && onBeforePaste) {
-          const consumed = consumeLatched ? consumeLatched() : [];
-          const emit = emitKey || ((action, kcode, flags) => transmit({ type: 'key', action, code: kcode, modifiers: flags, repeat: false }));
-          paste(
-            () => {
-              emit('down', code, mods);
-              emit('up', code, mods);
-              if (consumed.length) releaseLatchedCodes?.(consumed, emit);
-            },
-            undefined,
-            () => {
-              if (consumed.length) releaseLatchedCodes?.(consumed, emit);
-            },
-          );
-        } else {
-          if (clipAction === 'copy' && onRemoteClipboardAction) {
-            enqueue(() => onRemoteClipboardAction());
-          }
-          keyTap(code, shift);
-        }
+        emitSoftShortcut(shortcut, mods);
         resetField();
         return;
       }
@@ -549,9 +553,14 @@ export function installSoftKeyboard({
     }
   }
 
-  function resetSoftKeyboardBuffer() {
+  function resetSoftKeyboardBuffer({ flushComposition = false } = {}) {
     if (!softKeyboard || document.activeElement !== softKeyboard) return;
     if (composing) {
+      if (flushComposition) {
+        compositionCancelled = true;
+        composing = false;
+        flushText({ reset: false });
+      }
       cancelSoftKeyboard();
       return;
     }
@@ -597,7 +606,22 @@ export function installSoftKeyboard({
     compositionCancelled = false;
   });
   softKeyboard.addEventListener('input', (event) => {
-    if (event.isComposing) return;
+    if (event.isComposing) {
+      if (compositionCancelled) {
+        resetField();
+        return;
+      }
+      const mods = latched.size ? modifiers() : 0;
+      if (mods & 14) {
+        const { deletes, added } = diffText(committed, fieldText());
+        const shortcut = !deletes ? resolveSoftShortcut(added, mods) : null;
+        if (shortcut) {
+          emitSoftShortcut(shortcut, mods);
+          cancelSoftKeyboard();
+        }
+      }
+      return;
+    }
     if (compositionCancelled) {
       if (event.inputType === 'insertFromComposition' || event.inputType === 'insertCompositionText') {
         resetField();
