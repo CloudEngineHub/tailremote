@@ -107,14 +107,14 @@ jobs:
                 linux=true
                 macos=true
                 ;;
-              shared/*)
+              shared/*|tailvision/*)
                 linux=true
                 macos=true
                 ;;
               linux/*|tests/linux/*|tests/media/*)
                 linux=true
                 ;;
-              tailvision/*|macos/*|tests/macos/*|.github/workflows/release.yml)
+              macos/*|tests/macos/*|.github/workflows/release.yml)
                 macos=true
                 ;;
             esac
