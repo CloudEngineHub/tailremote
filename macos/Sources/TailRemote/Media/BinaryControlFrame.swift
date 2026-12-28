@@ -32,8 +32,11 @@ enum BinaryControlFrame: Equatable {
 
     static func encodeCursorEmbedded(_ embedded: Bool) -> Data {
         var out: (UInt8, UInt8) = (0, 0)
-        let len = withUnsafeMutablePointer(to: &out.0) { tr_wire_encode_cursor_embedded(embedded, $0) }
-        return withUnsafePointer(to: &out.0) { Data(bytes: $0, count: len) }
+        return withUnsafeMutableBytes(of: &out) { raw in
+            guard let dst = raw.bindMemory(to: UInt8.self).baseAddress else { return Data() }
+            let len = tr_wire_encode_cursor_embedded(embedded, dst)
+            return Data(bytes: dst, count: len)
+        }
     }
 
     static func encodeCursorShape(_ shape: String) -> Data {
@@ -109,14 +112,20 @@ enum BinaryControlFrame: Equatable {
 
     static func encodeSASResult(_ ok: Bool) -> Data {
         var out: (UInt8, UInt8) = (0, 0)
-        let len = withUnsafeMutablePointer(to: &out.0) { tr_wire_encode_sas_result(ok, $0) }
-        return withUnsafePointer(to: &out.0) { Data(bytes: $0, count: len) }
+        return withUnsafeMutableBytes(of: &out) { raw in
+            guard let dst = raw.bindMemory(to: UInt8.self).baseAddress else { return Data() }
+            let len = tr_wire_encode_sas_result(ok, dst)
+            return Data(bytes: dst, count: len)
+        }
     }
 
     static func encodeClipboardRich() -> Data {
         var out: (UInt8, UInt8) = (0, 0)
-        let len = withUnsafeMutablePointer(to: &out.0) { tr_wire_encode_clipboard_rich(false, $0) }
-        return withUnsafePointer(to: &out.0) { Data(bytes: $0, count: len) }
+        return withUnsafeMutableBytes(of: &out) { raw in
+            guard let dst = raw.bindMemory(to: UInt8.self).baseAddress else { return Data() }
+            let len = tr_wire_encode_clipboard_rich(false, dst)
+            return Data(bytes: dst, count: len)
+        }
     }
 
     static func hostUpdateStateCode(for state: String) -> UInt8? {

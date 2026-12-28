@@ -441,9 +441,8 @@ final class TailHTTPConnection: @unchecked Sendable {
         var framing = tailhttp_framing_t()
         try data.withUnsafeBytes { raw in
             let bytes = raw.bindMemory(to: UInt8.self)
-            let chars = raw.bindMemory(to: CChar.self)
             let count = bytes.count
-            guard count > 0, let u8Base = bytes.baseAddress, let cBase = chars.baseAddress else {
+            guard count > 0, let u8Base = bytes.baseAddress else {
                 throw FramingError(status: 400)
             }
             var pos = 0
@@ -463,38 +462,45 @@ final class TailHTTPConnection: @unchecked Sendable {
                     throw FramingError(status: 400)
                 }
 
-                let linePtr = cBase + pos
                 if isFirst {
                     isFirst = false
                     var rl = tailhttp_req_line_t()
-                    guard tailhttp_parse_request_line(linePtr, lineLen, false, &rl) else {
-                        throw FramingError(status: 400)
-                    }
-                    method = try Self.strictUTF8(bytes, pos + rl.method_off, pos + rl.method_off + rl.method_len)
-                    decodedPath = try Self.decodeSlice(linePtr + rl.path_off, rl.path_len, plusSpace: false)
-                    if rl.has_query != 0 {
-                        var qcur = rl.query_off
-                        let qEnd = rl.query_off + rl.query_len
-                        while qcur <= qEnd {
-                            var amp = qcur
-                            while amp < qEnd && bytes[pos + amp] != 38 { amp += 1 }
-                            if amp > qcur {
-                                var eq = qcur
-                                while eq < amp && bytes[pos + eq] != 61 { eq += 1 }
-                                let k = try Self.decodeSlice(linePtr + qcur, eq - qcur, plusSpace: true)
-                                let v = eq < amp ? try Self.decodeSlice(linePtr + eq + 1, amp - (eq + 1), plusSpace: true) : ""
-                                query[k] = v
+                    try bytes.withMemoryRebound(to: CChar.self) { chars in
+                        guard let cBase = chars.baseAddress else { throw FramingError(status: 400) }
+                        let linePtr = cBase + pos
+                        guard tailhttp_parse_request_line(linePtr, lineLen, false, &rl) else {
+                            throw FramingError(status: 400)
+                        }
+                        decodedPath = try Self.decodeSlice(linePtr + rl.path_off, rl.path_len, plusSpace: false)
+                        if rl.has_query != 0 {
+                            var qcur = rl.query_off
+                            let qEnd = rl.query_off + rl.query_len
+                            while qcur <= qEnd {
+                                var amp = qcur
+                                while amp < qEnd && chars[pos + amp] != 38 { amp += 1 }
+                                if amp > qcur {
+                                    var eq = qcur
+                                    while eq < amp && chars[pos + eq] != 61 { eq += 1 }
+                                    let k = try Self.decodeSlice(linePtr + qcur, eq - qcur, plusSpace: true)
+                                    let v = eq < amp ? try Self.decodeSlice(linePtr + eq + 1, amp - (eq + 1), plusSpace: true) : ""
+                                    query[k] = v
+                                }
+                                if amp == qEnd { break }
+                                qcur = amp + 1
                             }
-                            if amp == qEnd { break }
-                            qcur = amp + 1
                         }
                     }
+                    method = try Self.strictUTF8(bytes, pos + rl.method_off, pos + rl.method_off + rl.method_len)
                 } else {
                     var hl = tailhttp_hdr_line_t()
-                    guard tailhttp_parse_header_line(linePtr, lineLen, &hl),
-                          tailhttp_framing_on_header(&framing, linePtr + hl.name_off, hl.name_len,
-                                                     linePtr + hl.val_off, hl.val_len) else {
-                        throw FramingError(status: 400)
+                    try bytes.withMemoryRebound(to: CChar.self) { chars in
+                        guard let cBase = chars.baseAddress else { throw FramingError(status: 400) }
+                        let linePtr = cBase + pos
+                        guard tailhttp_parse_header_line(linePtr, lineLen, &hl),
+                              tailhttp_framing_on_header(&framing, linePtr + hl.name_off, hl.name_len,
+                                                         linePtr + hl.val_off, hl.val_len) else {
+                            throw FramingError(status: 400)
+                        }
                     }
                     let name = Self.asciiLowercased(bytes, pos + hl.name_off, pos + hl.name_off + hl.name_len)
                     let value = try Self.strictUTF8(bytes, pos + hl.val_off, pos + hl.val_off + hl.val_len)

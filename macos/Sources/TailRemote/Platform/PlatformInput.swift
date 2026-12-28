@@ -16,13 +16,11 @@ enum BinaryInputFrame: Equatable {
     }
 
     static func decode(_ raw: UnsafeRawBufferPointer) -> BinaryInputFrame? {
-        guard !raw.isEmpty,
-              let base = raw.baseAddress?.assumingMemoryBound(to: UInt8.self) else {
-            return nil
-        }
-        if base[0] == UInt8(TR_WIRE_OP_PEN) {
+        guard !raw.isEmpty else { return nil }
+        if raw[0] == UInt8(TR_WIRE_OP_PEN) {
             return BinaryPenFrame.decode(raw).map(BinaryInputFrame.pen)
         }
+        guard let base = raw.bindMemory(to: UInt8.self).baseAddress else { return nil }
         var parsed = tr_wire_input_t()
         guard tr_wire_parse_input(base, raw.count, &parsed) else { return nil }
         switch Int(parsed.op) {
@@ -280,7 +278,7 @@ final class PlatformInputSession: NSObject, @unchecked Sendable {
     private func handleBinary(_ frame: BinaryInputFrame) {
         switch frame {
         case .mouseMove(let mods, let xRaw, let yRaw, let seq):
-            guard withStateOps({ ops, ctx in tr_input_state_mouse_move(&inputState, seq, ops, ctx) }) else { return }
+            guard tr_input_state_mouse_move(&inputState, seq, nil, nil) else { return }
             guard !stylus.isInContact else { return }
             let nx = tr_wire_u16_to_norm(xRaw)
             let ny = tr_wire_u16_to_norm(yRaw)
@@ -331,9 +329,8 @@ final class PlatformInputSession: NSObject, @unchecked Sendable {
             postEvent(event)
 
         case .mouseButton(let down, let mods, let buttonCode, let xRaw, let yRaw, let seq):
-            guard withStateOps({ ops, ctx in
-                tr_input_state_begin_mouse_button(&inputState, buttonCode, seq, ops, ctx)
-            }), let buttonNumber = Self.cgButtonNumber(for: Int(buttonCode)) else { return }
+            guard tr_input_state_begin_mouse_button(&inputState, buttonCode, seq, nil, nil),
+                  let buttonNumber = Self.cgButtonNumber(for: Int(buttonCode)) else { return }
             let nx = tr_wire_u16_to_norm(xRaw)
             let ny = tr_wire_u16_to_norm(yRaw)
             guard let point = point(normalizedX: nx, normalizedY: ny) else { return }
@@ -368,7 +365,6 @@ final class PlatformInputSession: NSObject, @unchecked Sendable {
             }
 
         case .wheel(let mods, let isPixel, let hasCoords, let xRaw, let yRaw, let dx, let dy):
-            withStateOps { ops, ctx in tr_input_state_wheel(&inputState, ops, ctx) }
             let location: CGPoint?
             if hasCoords {
                 let nx = tr_wire_u16_to_norm(xRaw)
@@ -419,7 +415,7 @@ final class PlatformInputSession: NSObject, @unchecked Sendable {
             switch Int(phase) {
             case TR_WIRE_MAGNIFY_BEGIN:
                 guard let location else { return }
-                guard withStateOps({ ops, ctx in tr_input_state_magnify(&inputState, phase, ops, ctx) }) else { return }
+                guard tr_input_state_magnify(&inputState, phase, nil, nil) else { return }
                 stylus.leaveProximity(
                     fallbackLocation: location,
                     modifierFlags: activeModifierFlags(),
@@ -429,7 +425,7 @@ final class PlatformInputSession: NSObject, @unchecked Sendable {
                 postMagnify(at: location, phase: 1, amount: 0)
             case TR_WIRE_MAGNIFY_CHANGE where pinchLocation != nil && inputState.magnify_active:
                 guard let location else { return }
-                guard withStateOps({ ops, ctx in tr_input_state_magnify(&inputState, phase, ops, ctx) }) else { return }
+                guard tr_input_state_magnify(&inputState, phase, nil, nil) else { return }
                 stylus.leaveProximity(
                     fallbackLocation: location,
                     modifierFlags: activeModifierFlags(),
@@ -438,7 +434,7 @@ final class PlatformInputSession: NSObject, @unchecked Sendable {
                 pinchLocation = location
                 postMagnify(at: location, phase: 2, amount: Double(amount))
             case TR_WIRE_MAGNIFY_END:
-                _ = withStateOps { ops, ctx in tr_input_state_magnify(&inputState, phase, ops, ctx) }
+                _ = tr_input_state_magnify(&inputState, phase, nil, nil)
                 if let endLoc = location ?? pinchLocation, pinchLocation != nil {
                     stylus.leaveProximity(
                         fallbackLocation: endLoc,
