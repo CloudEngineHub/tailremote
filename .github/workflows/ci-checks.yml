@@ -38,6 +38,7 @@ jobs:
     outputs:
       web: ${{ steps.filter.outputs.web }}
       tailrtc: ${{ steps.filter.outputs.tailrtc }}
+      tailvision: ${{ steps.filter.outputs.tailvision }}
       linux: ${{ steps.filter.outputs.linux }}
       macos: ${{ steps.filter.outputs.macos }}
     steps:
@@ -61,6 +62,7 @@ jobs:
             {
               echo "web=true"
               echo "tailrtc=true"
+              echo "tailvision=true"
               echo "linux=true"
               echo "macos=true"
             } >> "$GITHUB_OUTPUT"
@@ -85,6 +87,7 @@ jobs:
 
           web=false
           tailrtc=false
+          tailvision=false
           linux=false
           macos=false
 
@@ -104,10 +107,12 @@ jobs:
                 ;;
               tailrtc/*)
                 tailrtc=true
+                tailvision=true
                 linux=true
                 macos=true
                 ;;
               shared/*|tailvision/*)
+                tailvision=true
                 linux=true
                 macos=true
                 ;;
@@ -123,6 +128,7 @@ jobs:
           {
             echo "web=$web"
             echo "tailrtc=$tailrtc"
+            echo "tailvision=$tailvision"
             echo "linux=$linux"
             echo "macos=$macos"
           } >> "$GITHUB_OUTPUT"
@@ -156,7 +162,7 @@ jobs:
   tailvision-contract:
     name: TailVision Contract (ASan/UBSan)
     needs: changes
-    if: needs.changes.outputs.macos == 'true'
+    if: needs.changes.outputs.tailvision == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
