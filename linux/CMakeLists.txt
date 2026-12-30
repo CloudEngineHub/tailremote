@@ -565,6 +565,11 @@ if(BUILD_TESTING)
     m
   )
   if(PIPEWIRE_FOUND)
+    add_executable(test_pipewire_pacing tests/contracts/test_pipewire_pacing.c)
+    target_link_libraries(test_pipewire_pacing PRIVATE tailremote_core PkgConfig::PIPEWIRE)
+    target_link_options(test_pipewire_pacing PRIVATE
+      -Wl,--wrap=pw_stream_dequeue_buffer,--wrap=pw_stream_queue_buffer,--wrap=pw_stream_get_state)
+    add_test(NAME test_pipewire_pacing COMMAND test_pipewire_pacing)
     target_compile_definitions(test_portal_pipewire PRIVATE TAILREMOTE_HAS_PIPEWIRE=1)
     target_link_libraries(test_portal_pipewire PRIVATE PkgConfig::PIPEWIRE)
   endif()
