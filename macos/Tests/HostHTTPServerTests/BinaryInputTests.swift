@@ -1,4 +1,5 @@
 import AppKit
+import Carbon
 import CTailRTC
 import Foundation
 import XCTest
@@ -657,6 +658,23 @@ final class BinaryInputTests: XCTestCase {
             XCTAssertEqual(posted[0].getIntegerValueField(.keyboardEventKeycode), expected)
             XCTAssertEqual(posted[1].getIntegerValueField(.keyboardEventKeycode), expected)
         }
+    }
+
+    @MainActor
+    func testCapsLockUnlockAndCleanupPreserveInputSource() async throws {
+        let original = try XCTUnwrap(TISCopyCurrentKeyboardInputSource()?.takeRetainedValue())
+        var posted: [CGEvent] = []
+        let session = PlatformInputSession(bounds: .zero) { posted.append($0) }
+        for mods: UInt8 in [16, 0, 0] {
+            session.handleDirect(Self.makeKeyFrame(down: true, mods: mods, code: "CapsLock"))
+            session.handleDirect(Self.makeKeyFrame(down: false, mods: mods, code: "CapsLock"))
+        }
+        await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
+        let current = try XCTUnwrap(TISCopyCurrentKeyboardInputSource()?.takeRetainedValue())
+        XCTAssertTrue(CFEqual(original, current))
+        XCTAssertEqual(posted.map(\.type), Array(repeating: .flagsChanged, count: 6))
+        XCTAssertTrue(posted.allSatisfy { $0.getIntegerValueField(.keyboardEventKeycode) == 0x39 })
+        XCTAssertEqual(posted.map { $0.flags.contains(.maskAlphaShift) }, [true, true, false, false, false, false])
     }
 
     @MainActor

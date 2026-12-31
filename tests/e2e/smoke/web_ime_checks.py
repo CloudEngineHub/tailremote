@@ -12,6 +12,9 @@ def meta_shortcut(code):
 def run_ime_checks(cdp, session_id, status_state, wait_until):
     cdp.evaluate(
         """(() => {
+          // Keep the test channel open while the mock server has no valid SDP answer.
+          window.__imeFetch = window.fetch;
+          window.fetch = (url, ...args) => url === '/api/offer' ? new Promise(() => {}) : window.__imeFetch(url, ...args);
           window.__imeOriginalCreateDC = RTCPeerConnection.prototype.createDataChannel;
           window.__imeFrames = [];
           window.__imeKeyEvents = [];
@@ -67,6 +70,17 @@ def run_ime_checks(cdp, session_id, status_state, wait_until):
                   }}));
                   stage.focus();
                   window.__imeFrames.length = 0;
+                  const caps = (type, locked = false) => fire(type, 'CapsLock', 'CapsLock', {{modifierCapsLock: locked}});
+                  const checkCaps = (name, down, up) => checkKeys(name, [{{op: 5, mods: down, code: 'CapsLock'}}, {{op: 6, mods: up, code: 'CapsLock'}}]);
+                  const tap = hostPlatform === 'macos' ? 32 : 0;
+                  caps('keydown'); caps('keyup'); checkCaps('unlock on connect', 0, 0);
+                  caps('keydown'); caps('keyup'); checkCaps('tap', 0, tap);
+                  caps('keydown', true); caps('keyup', true); checkCaps('lock', 16, 16);
+                  caps('keydown'); caps('keyup'); checkCaps('unlock', 0, 0);
+                  caps('keydown'); window.dispatchEvent(new Event('blur')); caps('keyup'); checkCaps('blur', 0, 0);
+                  window.dispatchEvent(new Event('focus')); caps('keydown'); caps('keyup'); checkCaps('unlock after blur', 0, 0);
+                  window.dispatchEvent(new Event('blur')); caps('keydown', true); caps('keyup'); checkCaps('tap after blur', 16, tap);
+                  caps('keydown'); await new Promise(resolve => setTimeout(resolve, 520)); caps('keyup'); checkCaps('hold', 0, 0);
                   for (const key of ['Hankaku', 'Zenkaku', 'ZenkakuHankaku']) {{
                     for (const raw of ['Backquote', '', 'Lang5', 'ZenkakuHankaku']) {{
                       fire('keyup', key, raw);
@@ -780,6 +794,7 @@ def run_ime_checks(cdp, session_id, status_state, wait_until):
             cdp.call("Target.closeTarget", {"targetId": android_tid})
     finally:
         cdp.evaluate(
+            "window.fetch = window.__imeFetch; delete window.__imeFetch; "
             "RTCPeerConnection.prototype.createDataChannel = window.__imeOriginalCreateDC; delete window.__imeOriginalCreateDC",
             session_id,
         )

@@ -586,6 +586,10 @@ final class PlatformInputSession: NSObject, @unchecked Sendable {
         event.flags = eventFlags
         if isRepeat { event.setIntegerValueField(.keyboardEventAutorepeat, value: 1) }
         postEvent(event)
+
+        if key == kVK_CapsLock && !down && modifiers == TR_WIRE_KEY_MOD_CAPS_LOCK_TAP {
+            Self.switchCapsLockInputSource()
+        }
     }
 
     struct TextKeyStroke: Equatable {

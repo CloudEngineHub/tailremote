@@ -32,6 +32,7 @@ enum {
 
 enum {
     TR_WIRE_MOUSE_BUTTON_COUNT    = 5u,
+    TR_WIRE_KEY_MOD_CAPS_LOCK_TAP = 0x20u,  /* macOS CapsLock keyup only */
     TR_WIRE_WHEEL_FLAG_PIXEL      = 0x01u,
     TR_WIRE_WHEEL_FLAG_HAS_COORDS = 0x02u,
     TR_WIRE_MAGNIFY_BEGIN         = 0u,
