@@ -1,5 +1,7 @@
 """IME key and soft keyboard ordering checks through the minified app."""
 
+from .ime.soft_keyboard_checks import CAPS_LOCK_JS, run_soft_keyboard_selection_checks
+
 
 def meta_shortcut(code):
     return [
@@ -70,17 +72,7 @@ def run_ime_checks(cdp, session_id, status_state, wait_until):
                   }}));
                   stage.focus();
                   window.__imeFrames.length = 0;
-                  const caps = (type, locked = false) => fire(type, 'CapsLock', 'CapsLock', {{modifierCapsLock: locked}});
-                  const checkCaps = (name, down, up) => checkKeys(name, [{{op: 5, mods: down, code: 'CapsLock'}}, {{op: 6, mods: up, code: 'CapsLock'}}]);
-                  const tap = hostPlatform === 'macos' ? 32 : 0;
-                  caps('keydown'); caps('keyup'); checkCaps('unlock on connect', 0, 0);
-                  caps('keydown'); caps('keyup'); checkCaps('tap', 0, tap);
-                  caps('keydown', true); caps('keyup', true); checkCaps('lock', 16, 16);
-                  caps('keydown'); caps('keyup'); checkCaps('unlock', 0, 0);
-                  caps('keydown'); window.dispatchEvent(new Event('blur')); caps('keyup'); checkCaps('blur', 0, 0);
-                  window.dispatchEvent(new Event('focus')); caps('keydown'); caps('keyup'); checkCaps('unlock after blur', 0, 0);
-                  window.dispatchEvent(new Event('blur')); caps('keydown', true); caps('keyup'); checkCaps('tap after blur', 16, tap);
-                  caps('keydown'); await new Promise(resolve => setTimeout(resolve, 520)); caps('keyup'); checkCaps('hold', 0, 0);
+{CAPS_LOCK_JS}
                   for (const key of ['Hankaku', 'Zenkaku', 'ZenkakuHankaku']) {{
                     for (const raw of ['Backquote', '', 'Lang5', 'ZenkakuHankaku']) {{
                       fire('keyup', key, raw);
@@ -789,9 +781,12 @@ def run_ime_checks(cdp, session_id, status_state, wait_until):
             )
             if bfs_res:
                 raise RuntimeError(f"Composition race regression checks failed: {bfs_res!r}")
+            run_soft_keyboard_selection_checks(cdp, android_sid, "window.__androidFrames", check_latched=True)
             cdp.evaluate("window.__androidStream?.getTracks().forEach(t => t.stop())", android_sid)
         finally:
             cdp.call("Target.closeTarget", {"targetId": android_tid})
+        cdp.call("Page.bringToFront", {}, session_id=session_id)
+        run_soft_keyboard_selection_checks(cdp, session_id, "window.__imeFrames", check_latched=False)
     finally:
         cdp.evaluate(
             "window.fetch = window.__imeFetch; delete window.__imeFetch; "
