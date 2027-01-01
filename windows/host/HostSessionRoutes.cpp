@@ -137,8 +137,12 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state) {
         }
         if (!kicked.empty()) {
             const std::string msg = "direction-switched";
-            for (const auto& s : kicked) s->sendMessage(msg);
+            for (const auto& s : kicked) {
+                s->sendMessage(msg);
+                s->close(false);
+            }
             Sleep(40);
+            for (const auto& s : kicked) s->closeTransport();
         }
         auto doc = MutJsonDoc::object();
         doc.root().set("viewing", active);
@@ -318,11 +322,19 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state) {
         }
         if (!displaced.empty()) {
             const std::string msg = "session-replaced";
-            for (const auto& s : displaced) s->sendMessage(msg);
+            for (const auto& s : displaced) {
+                s->sendMessage(msg);
+                s->close(false);
+            }
+            Sleep(40);
+            for (const auto& s : displaced) s->closeTransport();
             displaced.clear();
         }
         auto doc = MutJsonDoc::object();
+        const auto touch = session->touchCapability();
         doc.root().set("sessionID", key)
+                  .set("nativeTouch", touch.enabled)
+                  .set("touchEpoch", int(touch.epoch))
                   .set("sdp", sdp);
         reply(res, doc);
     });
@@ -350,7 +362,10 @@ void registerSessionRoutes(http::Server& srv, bool isDirect, HostState& state) {
                 state.endSession(i);
             }
         }
-        if (r.method == "DELETE") return replyEmpty(res);
+        if (r.method == "DELETE") {
+            session->close();
+            return replyEmpty(res);
+        }
         if (r.method == "POST" && r.path.ends_with("/stream")) {
             const auto bodyDoc = parseBody(r.body);
             if (!bodyDoc) return replyError(res, "Invalid JSON body", 400);
